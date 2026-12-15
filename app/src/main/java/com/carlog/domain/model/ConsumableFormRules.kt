@@ -1,5 +1,6 @@
 package com.carlog.domain.model
 
+import com.carlog.util.DateUtils
 import com.carlog.util.toMileageOrNull
 import com.carlog.util.toDecimalOrNull
 
@@ -94,4 +95,27 @@ object ConsumableFormRules {
             .maxWithOrNull(compareBy({ it.installationMileage }, { it.installationDate }, { it.id }))
         return previous?.volume ?: settingsVolume
     }
+
+    /**
+     * Проверка даты и пробега замены. Замену часто вносят задним числом (ТО прошли неделю
+     * назад, записали сегодня), поэтому оба значения вводятся, но не могут быть раньше
+     * установки: иначе у интервала отрицательная длина, и расход масла/ресурс считаются
+     * с минусом. Дата сравнивается по календарным дням — правило 2.
+     */
+    fun replacementProblem(
+        installationMileage: Int,
+        installationDate: Long,
+        mileageRaw: String,
+        replacementDate: Long
+    ): ReplacementProblem? {
+        val mileage = mileageRaw.toMileageOrNull() ?: return ReplacementProblem.MILEAGE_INVALID
+        if (mileage < installationMileage) return ReplacementProblem.MILEAGE_BEFORE_INSTALL
+        if (DateUtils.toLocalDate(replacementDate) < DateUtils.toLocalDate(installationDate)) {
+            return ReplacementProblem.DATE_BEFORE_INSTALL
+        }
+        return null
+    }
 }
+
+/** Почему дату или пробег замены нельзя принять — подпись выбирает экран (обе локали) */
+enum class ReplacementProblem { MILEAGE_INVALID, MILEAGE_BEFORE_INSTALL, DATE_BEFORE_INSTALL }

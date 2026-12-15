@@ -1,5 +1,7 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +24,7 @@ fun ConsumablesStatisticsTab(
 ) {
     if (statistics == null && oil == null) {
         EmptyTabContent(
-            message = "Нет данных по расходникам",
+            message = stringResource(R.string.stats_consumables_empty),
             modifier = modifier
         )
         return
@@ -50,7 +52,7 @@ fun ConsumablesStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Расходы по категориям",
+                        text = stringResource(R.string.stats_costs_by_category),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -78,7 +80,7 @@ fun ConsumablesStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Распределение расходов",
+                        text = stringResource(R.string.stats_cost_distribution),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -107,7 +109,7 @@ fun ConsumablesStatisticsTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Средняя стоимость по категориям",
+                        text = stringResource(R.string.stats_avg_cost_by_category),
                         style = MaterialTheme.typography.titleMedium
                     )
                     
@@ -122,7 +124,7 @@ fun ConsumablesStatisticsTab(
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    text = "Замен: ${item.count}",
+                                    text = stringResource(R.string.stats_replacements_count, item.count),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -146,22 +148,22 @@ fun ConsumablesStatisticsTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Ключевые показатели",
+                    text = stringResource(R.string.stats_key_metrics),
                     style = MaterialTheme.typography.titleMedium
                 )
                 
                 MetricRow(
-                    label = "Средняя стоимость ТО (запчасти)",
+                    label = stringResource(R.string.stats_avg_service_parts),
                     value = formatCurrency(statistics.averageMaintenanceCost)
                 )
                 
                 MetricRow(
-                    label = "Средняя стоимость ТО (с сервисом)",
+                    label = stringResource(R.string.stats_avg_service_total),
                     value = formatCurrency(statistics.averageMaintenanceCostWithService)
                 )
                 
                 MetricRow(
-                    label = "Общая стоимость расходников",
+                    label = stringResource(R.string.stats_consumables_total),
                     value = formatCurrency(statistics.totalConsumablesCost)
                 )
             }

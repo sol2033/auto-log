@@ -74,6 +74,9 @@ class AddConsumableViewModel @Inject constructor(
     private val carId: Long = savedStateHandle.get<Long>("carId") ?: 0L
     private val consumableId: Long? = savedStateHandle.get<Long>("consumableId")
     private val preSelectedCategory: String? = savedStateHandle.get<String>("category")
+    // Замена «на другой»: дата и пробег снятия старого расходника (-1 — не заданы)
+    private val presetDate: Long? = savedStateHandle.get<Long>("date")?.takeIf { it >= 0 }
+    private val presetMileage: Int? = savedStateHandle.get<Int>("mileage")?.takeIf { it >= 0 }
     
     private val _state = MutableStateFlow(AddConsumableState())
 
@@ -85,6 +88,7 @@ class AddConsumableViewModel @Inject constructor(
     val availableCategories: StateFlow<List<String>> = _availableCategories.asStateFlow()
     
     init {
+        presetDate?.let { _state.value = _state.value.copy(installationDate = it) }
         loadCarMileage()
         loadAvailableCategories()
         preSelectedCategory?.let { category ->
@@ -111,7 +115,7 @@ class AddConsumableViewModel @Inject constructor(
                 _state.value = if (consumableId == null) {
                     _state.value.copy(
                         currentCarMileage = car.currentMileage,
-                        installationMileage = car.currentMileage.toString()
+                        installationMileage = (presetMileage ?: car.currentMileage).toString()
                     )
                 } else {
                     _state.value.copy(currentCarMileage = car.currentMileage)
@@ -377,7 +381,9 @@ class AddConsumableViewModel @Inject constructor(
                 }
                 
                 // Обновляем пробег автомобиля до максимального
-                carRepository.updateCarMileageIfNeeded(carId, installationMileage)
+                carRepository.updateCarMileageAfterEdit(
+                    carId, currentState.originalConsumable?.installationMileage, installationMileage
+                )
                 
                 // Уведомляем о изменении данных
                 dataChangeNotifier.notifyDataChanged()

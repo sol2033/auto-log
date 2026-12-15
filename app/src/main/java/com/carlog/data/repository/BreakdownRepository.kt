@@ -1,5 +1,6 @@
 package com.carlog.data.repository
 
+import com.carlog.data.local.DbTransaction
 import com.carlog.domain.model.ConsumableChainRepair
 import com.carlog.data.local.dao.BreakdownDao
 import com.carlog.data.local.dao.ConsumableDao
@@ -13,7 +14,8 @@ import javax.inject.Singleton
 @Singleton
 class BreakdownRepository @Inject constructor(
     private val breakdownDao: BreakdownDao,
-    private val consumableDao: ConsumableDao
+    private val consumableDao: ConsumableDao,
+    private val transaction: DbTransaction
 ) {
     fun getBreakdownsByCarId(carId: Long): Flow<List<Breakdown>> =
         breakdownDao.getBreakdownsByCarId(carId)
@@ -49,15 +51,20 @@ class BreakdownRepository @Inject constructor(
         // План считаем до удаления: после него связи «кто кого заменил» уже не найти
         val toRestore = if (restorePredecessors) deletePlan(breakdown).restorable else emptyList()
 
-        // CASCADE delete: удаляем все связанные расходники (одним запросом)
-        breakdown.linkedConsumableIds?.takeIf { it.isNotEmpty() }?.let {
-            consumableDao.deleteConsumablesByIds(it)
+        // Одной транзакцией: оборванное удаление оставляло событие без расходников или
+        // расходники без события, и деньги в статистике пропадали или считались дважды
+        transaction.run {
+            // CASCADE delete: удаляем все связанные расходники (одним запросом)
+            breakdown.linkedConsumableIds?.takeIf { it.isNotEmpty() }?.let {
+                consumableDao.deleteConsumablesByIds(it)
+            }
+            val now = System.currentTimeMillis()
+            toRestore.forEach { consumableDao.updateConsumable(ConsumableChainRepair.reactivated(it.predecessor, now)) }
+            breakdownDao.deleteBreakdown(breakdown)
         }
-        val now = System.currentTimeMillis()
-        toRestore.forEach { consumableDao.updateConsumable(ConsumableChainRepair.reactivated(it.predecessor, now)) }
-        // Фото принадлежат только этой записи — иначе файлы остаются в хранилище навсегда
+        // Фото принадлежат только этой записи — иначе файлы остаются в хранилище навсегда.
+        // После фиксации: при откате записи её файлы должны остаться
         FileHelper.deleteFiles(breakdown.photosPaths)
-        breakdownDao.deleteBreakdown(breakdown)
     }
 
     suspend fun deleteBreakdownsByCarId(carId: Long) {

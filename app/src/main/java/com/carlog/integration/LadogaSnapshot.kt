@@ -20,7 +20,7 @@ internal object LadogaSnapshot {
      * обнови проверку в «Ладоге» и эту константу: иначе импорт бэкапа там молча сломается.
      * Следит `LadogaContractTest`.
      */
-    const val LADOGA_MAX_SCHEMA_VERSION = 29
+    const val LADOGA_MAX_SCHEMA_VERSION = 31
 
     /** Только поля для диагностики: файлы, финансы, адреса, VIN сюда не входят. */
     val columns = linkedMapOf(

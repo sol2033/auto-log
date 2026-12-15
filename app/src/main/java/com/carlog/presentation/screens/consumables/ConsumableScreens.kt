@@ -30,6 +30,9 @@ import com.carlog.R
 import com.carlog.presentation.components.quantityPriceText
 import com.carlog.domain.model.Consumable
 import com.carlog.domain.model.ConsumableCategories
+import com.carlog.domain.model.ConsumableFormRules
+import com.carlog.domain.model.ReplacementProblem
+import com.carlog.util.toMileageOrNull
 import com.carlog.util.ConsumableStatus
 import com.carlog.util.toDecimalOrNull
 import java.text.SimpleDateFormat
@@ -356,6 +359,9 @@ fun ConsumableDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (Long, Long) -> Unit,
     onNavigateToAddConsumable: (Long, String?) -> Unit,
+    // Замена «на другой»: новый расходник открывается с датой и пробегом замены
+    onNavigateToReplacement: (carId: Long, category: String, date: Long, mileage: Int) -> Unit =
+        { id, category, _, _ -> onNavigateToAddConsumable(id, category) },
     viewModel: ConsumableDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -369,6 +375,19 @@ fun ConsumableDetailScreen(
     var showLevelDropEdit by remember { mutableStateOf(false) }
     var showDipstickDialog by remember { mutableStateOf(false) }
     var showLevelDropBeforeDifferent by remember { mutableStateOf(false) }
+    // «Заменить на другой»: сначала дата и пробег замены, потом (у масла) уровень
+    var showReplaceDifferentDialog by remember { mutableStateOf(false) }
+    var differentReplacement by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    val actionError by viewModel.actionError.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(actionError) {
+        actionError?.let {
+            android.widget.Toast.makeText(
+                context, context.getString(R.string.consumable_action_failed, it), android.widget.Toast.LENGTH_LONG
+            ).show()
+            viewModel.consumeActionError()
+        }
+    }
     
     Scaffold(
         topBar = {
@@ -471,16 +490,7 @@ fun ConsumableDetailScreen(
                 Column {
                     TextButton(onClick = {
                         viewModel.dismissReplaceDialog()
-                        val state = uiState
-                        if (state is ConsumableDetailUiState.Success) {
-                            if (state.oil != null) {
-                                showLevelDropBeforeDifferent = true
-                            } else {
-                                viewModel.replaceWithDifferentConsumable {
-                                    onNavigateToAddConsumable(carId, state.consumable.category)
-                                }
-                            }
-                        }
+                        showReplaceDifferentDialog = true
                     }) {
                         Text(stringResource(R.string.different_consumable))
                     }
@@ -499,7 +509,16 @@ fun ConsumableDetailScreen(
         var isService by remember { mutableStateOf(currentState.consumable.isInstalledAtService) }
         var serviceCost by remember { mutableStateOf(currentState.consumable.serviceCost?.toString() ?: "") }
         var replacementDate by remember { mutableStateOf(System.currentTimeMillis()) }
-        var showReplacementDatePicker by remember { mutableStateOf(false) }
+        // Пробег замены вводится: ТО часто вносят задним числом, и текущий пробег машины
+        // тогда не тот, на котором меняли
+        var replacementMileage by remember { mutableStateOf(currentState.currentMileage.toString()) }
+        var showProblem by remember { mutableStateOf(false) }
+        val problem = ConsumableFormRules.replacementProblem(
+            currentState.consumable.installationMileage,
+            currentState.consumable.installationDate,
+            replacementMileage,
+            replacementDate
+        )
         // Моторное масло: насколько упал уровень на старом — без доливов угар иначе не виден
         val levelDraft = if (currentState.oil != null) {
             rememberOilLevelDropDraft(
@@ -516,35 +535,13 @@ fun ConsumableDetailScreen(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Дата замены
-                    OutlinedCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { showReplacementDatePicker = true }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Дата замены",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                                Text(
-                                    text = SimpleDateFormat("dd MMM yyyy", Locale("ru")).format(Date(replacementDate)),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.DateRange,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    ReplacementWhenFields(
+                        date = replacementDate,
+                        onDateChange = { replacementDate = it },
+                        mileage = replacementMileage,
+                        onMileageChange = { replacementMileage = it },
+                        problem = problem.takeIf { showProblem }
+                    )
                     
                     OutlinedTextField(
                         value = cost,
@@ -584,6 +581,10 @@ fun ConsumableDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (problem != null) {
+                        showProblem = true
+                        return@TextButton
+                    }
                     val levelDrop = levelDraft?.let { draft ->
                         draft.toInput() ?: return@TextButton
                     }
@@ -595,6 +596,7 @@ fun ConsumableDetailScreen(
                         isInstalledAtService = isService,
                         serviceCost = if (isService) serviceCost.toDecimalOrNull() else null,
                         replacementDate = replacementDate,
+                        replacementMileage = replacementMileage.toMileageOrNull() ?: currentState.currentMileage,
                         levelDrop = levelDrop,
                         onReplaced = { onNavigateBack() }
                     )
@@ -609,34 +611,61 @@ fun ConsumableDetailScreen(
                 }
             }
         )
-        
-        if (showReplacementDatePicker) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = PickerDates.toPicker(replacementDate)
-            )
-            DatePickerDialog(
-                onDismissRequest = { showReplacementDatePicker = false },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            datePickerState.selectedDateMillis?.let { millis ->
-                                replacementDate = PickerDates.fromPicker(millis, replacementDate)
-                            }
-                            showReplacementDatePicker = false
-                        }
-                    ) {
-                        Text("OK")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showReplacementDatePicker = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
+
+    }
+
+    // «Заменить на другой»: когда и на каком пробеге сняли старый
+    if (showReplaceDifferentDialog && uiState is ConsumableDetailUiState.Success) {
+        val currentState = uiState as ConsumableDetailUiState.Success
+        var replacementDate by remember { mutableStateOf(System.currentTimeMillis()) }
+        var replacementMileage by remember { mutableStateOf(currentState.currentMileage.toString()) }
+        var showProblem by remember { mutableStateOf(false) }
+        val problem = ConsumableFormRules.replacementProblem(
+            currentState.consumable.installationMileage,
+            currentState.consumable.installationDate,
+            replacementMileage,
+            replacementDate
+        )
+        AlertDialog(
+            onDismissRequest = { showReplaceDifferentDialog = false },
+            title = { Text(stringResource(R.string.replace_different_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ReplacementWhenFields(
+                        date = replacementDate,
+                        onDateChange = { replacementDate = it },
+                        mileage = replacementMileage,
+                        onMileageChange = { replacementMileage = it },
+                        problem = problem.takeIf { showProblem }
+                    )
                 }
-            ) {
-                DatePicker(state = datePickerState)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (problem != null) {
+                        showProblem = true
+                        return@TextButton
+                    }
+                    val mileage = replacementMileage.toMileageOrNull() ?: return@TextButton
+                    showReplaceDifferentDialog = false
+                    if (currentState.oil != null) {
+                        differentReplacement = replacementDate to mileage
+                        showLevelDropBeforeDifferent = true
+                    } else {
+                        viewModel.replaceWithDifferentConsumable(replacementDate, mileage) { date, km ->
+                            onNavigateToReplacement(carId, currentState.consumable.category, date, km)
+                        }
+                    }
+                }) {
+                    Text(stringResource(R.string.replace_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReplaceDifferentDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
-        }
+        )
     }
 
     val oilState = uiState as? ConsumableDetailUiState.Success
@@ -677,8 +706,10 @@ fun ConsumableDetailScreen(
                 onConfirm = { input, dipstick ->
                     dipstick?.let { (volume, guess) -> viewModel.setDipstickVolume(volume, guess) }
                     showLevelDropBeforeDifferent = false
-                    viewModel.replaceWithDifferentConsumable(input) {
-                        onNavigateToAddConsumable(carId, oilState.consumable.category)
+                    val (date, mileage) = differentReplacement
+                        ?: (System.currentTimeMillis() to oilState.currentMileage)
+                    viewModel.replaceWithDifferentConsumable(date, mileage, input) { d, km ->
+                        onNavigateToReplacement(carId, oilState.consumable.category, d, km)
                     }
                 }
             )
@@ -1100,6 +1131,99 @@ fun ConsumablesSettingsScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Дата и пробег замены — общие для «на такой же» и «на другой». Ошибка показывается после
+ * первой попытки подтвердить, чтобы не краснеть поле, пока пользователь ещё вводит.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplacementWhenFields(
+    date: Long,
+    onDateChange: (Long) -> Unit,
+    mileage: String,
+    onMileageChange: (String) -> Unit,
+    problem: ReplacementProblem?
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { showDatePicker = true }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = stringResource(R.string.replacement_date_label),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    text = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(date)),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.DateRange,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+    if (problem == ReplacementProblem.DATE_BEFORE_INSTALL) {
+        Text(
+            text = stringResource(R.string.replacement_date_before_install),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+    OutlinedTextField(
+        value = mileage,
+        onValueChange = onMileageChange,
+        label = { Text(stringResource(R.string.replacement_mileage_label)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        isError = problem == ReplacementProblem.MILEAGE_INVALID || problem == ReplacementProblem.MILEAGE_BEFORE_INSTALL,
+        supportingText = when (problem) {
+            ReplacementProblem.MILEAGE_INVALID -> { { Text(stringResource(R.string.replacement_mileage_invalid)) } }
+            ReplacementProblem.MILEAGE_BEFORE_INSTALL -> { { Text(stringResource(R.string.replacement_mileage_before_install)) } }
+            else -> null
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = PickerDates.toPicker(date)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDateChange(PickerDates.fromPicker(millis, date))
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

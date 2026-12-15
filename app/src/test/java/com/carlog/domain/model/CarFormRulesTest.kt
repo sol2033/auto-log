@@ -28,4 +28,42 @@ class CarFormRulesTest {
         assertNotNull(CarFormRules.volumeError("-5", required = false))
         assertNotNull(CarFormRules.volumeError("много", required = false))
     }
+
+    @Test
+    fun `пробег при покупке больше текущего отклоняется`() {
+        assertNotNull(CarFormRules.purchaseMileageError("120 000", "100000"))
+    }
+
+    @Test
+    fun `пробег при покупке равный текущему и меньший допустимы`() {
+        assertNull(CarFormRules.purchaseMileageError("100000", "100000"))
+        assertNull(CarFormRules.purchaseMileageError("50000", "100000"))
+    }
+
+    @Test
+    fun `нечисловой ввод сравнением не проверяется — его ловит разбор поля`() {
+        assertNull(CarFormRules.purchaseMileageError("много", "100000"))
+        assertNull(CarFormRules.purchaseMileageError("", "100000"))
+    }
+
+    @Test
+    fun `цена покупки необязательна`() {
+        assertNull(CarFormRules.purchasePriceError(""))
+        assertNull(CarFormRules.purchasePriceError("   "))
+    }
+
+    @Test
+    fun `цена покупки принимает разряды и запятую`() {
+        assertNull(CarFormRules.purchasePriceError("1 500 000"))
+        assertNull(CarFormRules.purchasePriceError("850000,50"))
+        assertNull(CarFormRules.purchasePriceError("0,01"))
+    }
+
+    @Test
+    fun `нулевая, отрицательная и нечисловая цена отклоняются — на неё делятся расходы`() {
+        assertNotNull(CarFormRules.purchasePriceError("0"))
+        assertNotNull(CarFormRules.purchasePriceError("-100"))
+        assertNotNull(CarFormRules.purchasePriceError("дорого"))
+        assertNotNull(CarFormRules.purchasePriceError("NaN"))
+    }
 }

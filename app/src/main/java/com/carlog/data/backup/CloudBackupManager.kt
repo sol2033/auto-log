@@ -46,7 +46,8 @@ sealed class BackupProgress {
 class CloudBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val yandexAuthManager: YandexAuthManager,
-    private val database: CarLogDatabase
+    private val database: CarLogDatabase,
+    private val restoreSafety: RestoreSafety
 ) {
     companion object {
         private const val DATABASE_NAME = "car_log_database"
@@ -164,9 +165,17 @@ class CloudBackupManager @Inject constructor(
     suspend fun restoreBackup(remotePath: String): Result<Unit> = withContext(Dispatchers.IO) {
         val tempZipFile = File(context.cacheDir, "restore_temp.zip")
         val stagingDir = File(context.cacheDir, "restore_staging")
+        val candidate = File(context.cacheDir, "restore_candidate.db")
         try {
             val api = getApi()
             api.downloadFile(remotePath, tempZipFile)
+
+            // База из копии проверяется до всего остального: копия из более новой версии
+            // приложения раньше вставала на место и роняла каждый следующий запуск
+            if (!extractDatabaseEntry(tempZipFile, candidate)) {
+                throw RestoreRejectedException(RestoreRejection.NOT_A_DATABASE)
+            }
+            restoreSafety.verify(candidate)
 
             // Опись есть только у формата v2; её отсутствие означает старый цельный архив
             val manifest = readManifestFromZip(tempZipFile)
@@ -178,10 +187,13 @@ class CloudBackupManager @Inject constructor(
             }
 
             // Сетевая часть позади — дальше только локальные файлы
-            database.close()
-            extractZipArchive(tempZipFile)
-            if (manifest != null) {
-                moveStagedMedia(stagingDir)
+            restoreSafety.saveRollbackPoint()
+            restoreSafety.replaceDatabase(candidate)
+            // База уже подменена: сбой на медиа — не повод сообщать об отказе
+            // (экран тогда не перезапустил бы приложение с закрытой базой)
+            runCatching {
+                extractMediaFromArchive(tempZipFile)
+                if (manifest != null) moveStagedMedia(stagingDir)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -190,6 +202,7 @@ class CloudBackupManager @Inject constructor(
             Result.failure(e)
         } finally {
             tempZipFile.delete()
+            candidate.delete()
             stagingDir.deleteRecursively()
         }
     }
@@ -433,15 +446,29 @@ class CloudBackupManager @Inject constructor(
         return null
     }
 
-    private fun extractZipArchive(zipFile: File) {
+    private fun extractDatabaseEntry(zipFile: File, target: File): Boolean {
+        ZipInputStream(FileInputStream(zipFile)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == DATABASE_FILE_IN_ZIP) {
+                    FileOutputStream(target).use { fos -> zis.copyTo(fos) }
+                    return true
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        return false
+    }
+
+    /** Фото и PDF, лежащие в самом архиве (старый формат до 1.2.3) */
+    private fun extractMediaFromArchive(zipFile: File) {
         val photosDir = File(context.filesDir, PHOTOS_FOLDER)
         val documentsDir = File(context.filesDir, DOCUMENTS_FOLDER)
         ZipInputStream(FileInputStream(zipFile)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 val outputFile = when {
-                    entry.name == DATABASE_FILE_IN_ZIP ->
-                        context.getDatabasePath(DATABASE_NAME)
                     entry.name.startsWith(PHOTOS_FOLDER) && !entry.isDirectory -> {
                         val photoName = entry.name.removePrefix("$PHOTOS_FOLDER/")
                         // Защита от zip-slip: имя из архива не должно выводить за пределы папки фото
@@ -460,11 +487,6 @@ class CloudBackupManager @Inject constructor(
                 outputFile?.let { file ->
                     file.parentFile?.mkdirs()
                     FileOutputStream(file).use { fos -> zis.copyTo(fos) }
-                    if (entry?.name == DATABASE_FILE_IN_ZIP) {
-                        // Устаревшие журналы старой БД не должны «доиграться» поверх восстановленной
-                        File(file.path + "-wal").delete()
-                        File(file.path + "-shm").delete()
-                    }
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry

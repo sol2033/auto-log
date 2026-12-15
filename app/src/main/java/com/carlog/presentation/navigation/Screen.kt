@@ -68,10 +68,14 @@ sealed class Screen(val route: String) {
     object ConsumableDetail : Screen("consumable_detail/{carId}/{consumableId}") {
         fun createRoute(carId: Long, consumableId: Long) = "consumable_detail/$carId/$consumableId"
     }
-    object AddConsumable : Screen("add_consumable/{carId}?category={category}") {
+    object AddConsumable : Screen("add_consumable/{carId}?category={category}&date={date}&mileage={mileage}") {
         fun createRoute(carId: Long, category: String? = null) = 
             if (category != null) "add_consumable/$carId?category=$category"
             else "add_consumable/$carId"
+
+        /** Замена «на другой»: новый ставится в день и на пробеге снятия старого */
+        fun createReplacementRoute(carId: Long, category: String, date: Long, mileage: Int) =
+            "add_consumable/$carId?category=$category&date=$date&mileage=$mileage"
     }
     object EditConsumable : Screen("edit_consumable/{carId}/{consumableId}") {
         fun createRoute(carId: Long, consumableId: Long) = "edit_consumable/$carId/$consumableId"

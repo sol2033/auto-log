@@ -297,7 +297,10 @@ class AddExpenseViewModel @Inject constructor(
             }
 
             // Обновляем пробег автомобиля
-            carRepository.updateCarMileageIfNeeded(carId, mileageValue)
+            // Уменьшили пробег записи — пробег машины пересчитывается, а не только растёт
+            carRepository.updateCarMileageAfterEdit(
+                carId, if (isEditMode) _expense.value?.mileage else null, mileageValue
+            )
             
             // Уведомляем о изменении данных для резервного копирования
             dataChangeNotifier.notifyDataChanged()

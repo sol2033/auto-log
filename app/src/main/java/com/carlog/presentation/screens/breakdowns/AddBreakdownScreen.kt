@@ -125,9 +125,9 @@ fun AddBreakdownScreen(
                 // Подписи нейтральные: событие может быть сразу ТО, ремонтом и тюнингом,
                 // и «Название поломки» на комплексном заезде в сервис читалось бы странно
                 val infoLabel = "Информация о событии *"
-                val titleLabel = "Название *"
-                val dateLabel = "Дата *"
-                val mileageLabel = "Пробег (км) *"
+                val titleLabel = stringResource(R.string.event_form_title)
+                val dateLabel = stringResource(R.string.event_form_date)
+                val mileageLabel = stringResource(R.string.event_form_mileage)
 
                 Text(
                     text = infoLabel,
@@ -147,7 +147,7 @@ fun AddBreakdownScreen(
                             AssistChip(
                                 onClick = {},
                                 enabled = false,
-                                label = { Text(type.getDisplayName()) },
+                                label = { Text(maintenanceTypeLabel(type)) },
                                 colors = AssistChipDefaults.assistChipColors(
                                     disabledContainerColor = maintenanceTypeColor(type)
                                         .copy(alpha = 0.25f),
@@ -179,7 +179,7 @@ fun AddBreakdownScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = type.getDisplayName(),
+                                    text = maintenanceTypeLabel(type),
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                             }
@@ -365,7 +365,7 @@ fun AddBreakdownScreen(
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                                 val details = listOfNotNull(
-                                    part.maintenanceType.getDisplayName(),
+                                    maintenanceTypeLabel(part.maintenanceType),
                                     part.manufacturer.ifBlank { null },
                                     part.partNumber.ifBlank { null }
                                 ).joinToString(" · ")
@@ -1198,3 +1198,13 @@ private fun formatDate(timestamp: Long): String {
     val sdf = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
     return sdf.format(Date(timestamp))
 }
+
+/** Подпись типа на языке приложения (getDisplayName у модели — только русская) */
+@Composable
+internal fun maintenanceTypeLabel(type: MaintenanceType): String = stringResource(
+    when (type) {
+        MaintenanceType.REPAIR -> R.string.maintenance_type_repair
+        MaintenanceType.SCHEDULED_SERVICE -> R.string.maintenance_type_scheduled_service
+        MaintenanceType.MODIFICATION -> R.string.maintenance_type_modification
+    }
+)

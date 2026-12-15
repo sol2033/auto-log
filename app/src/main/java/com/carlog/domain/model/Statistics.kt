@@ -84,6 +84,25 @@ data class GeneralStatistics(
 )
 
 /**
+ * Расходы относительно цены покупки машины (1.5.0, вкладка «Владение»): «топливо — 5%
+ * стоимости машины, ремонты — 50%». Суммы категорий за всё время делятся не на общие
+ * расходы, а на цену покупки. Поэтому доли могут в сумме превышать 100%:
+ * машина, которая обошлась дороже своей цены, — нормальный результат, а не ошибка.
+ */
+data class PurchasePriceShare(
+    val purchasePrice: Double,
+    val totalSharePercent: Float,               // Все расходы / цена покупки × 100
+    val ownershipCost: Double,                  // Цена покупки + все расходы
+    val categories: List<PriceShareItem>        // По категориям, от большей доли к меньшей
+)
+
+data class PriceShareItem(
+    val category: String,
+    val amount: Double,
+    val percentOfPrice: Float                   // Сумма категории / цена покупки × 100
+)
+
+/**
  * Элемент распределения расходов (для круговой диаграммы)
  */
 data class CostDistributionItem(
@@ -142,7 +161,16 @@ data class RepairsStatistics(
     val averageRepairCost: Double,              // Средняя стоимость ремонта
     val monthlyRepairCosts: List<MonthlyCostItem>, // Расходы на ремонты по месяцам
     val partsVsLaborDistribution: List<CostDistributionItem>, // Распределение: запчасти vs работа
-    val maintenanceTypeDistribution: List<CostDistributionItem> = emptyList() // Распределение по типам обслуживания (Ремонт/ТО/Тюнинг)
+    val maintenanceTypeDistribution: List<CostDistributionItem> = emptyList(), // Распределение по типам обслуживания (Ремонт/ТО/Тюнинг)
+    val topParts: List<TopPartItem> = emptyList() // Самые дорогие запчасти по названию (1.5.0)
+)
+
+/** Запчасть в рейтинге самых дорогих: все установки с одним названием */
+data class TopPartItem(
+    val name: String,
+    val totalPrice: Double,
+    val count: Int,
+    val lastInstallDate: java.time.LocalDate
 )
 
 /**

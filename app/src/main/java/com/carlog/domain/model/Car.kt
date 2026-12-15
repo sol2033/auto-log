@@ -41,5 +41,8 @@ data class Car(
     // переводится в литры. Объём картера для этого не годится — он в разы больше
     val oilDipstickVolume: Double? = null,
     // Пользователь выбрал «не знаю»: подставлен 1 л, и расход по щупу — с погрешностью
-    val oilDipstickVolumeIsGuess: Boolean = false
+    val oilDipstickVolumeIsGuess: Boolean = false,
+    // Цена покупки, ₽ (1.5.0): база для «расходы в % от стоимости машины» в статистике.
+    // null — не указана: статистика просто не показывает этот блок
+    val purchasePrice: Double? = null
 )

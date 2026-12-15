@@ -60,6 +60,18 @@ class ConsumableDetailViewModel @Inject constructor(
     
     private val _showReplaceSameDialog = MutableStateFlow(false)
     val showReplaceSameDialog: StateFlow<Boolean> = _showReplaceSameDialog.asStateFlow()
+
+    // Ошибка действия на экране (долив, уровень масла) — показывается тостом и не заменяет
+    // экран целиком. Раньше исключение здесь роняло приложение: корутина без try/catch
+    private val _actionError = MutableStateFlow<String?>(null)
+    val actionError: StateFlow<String?> = _actionError.asStateFlow()
+
+    fun consumeActionError() {
+        _actionError.value = null
+    }
+
+    // Замена уже идёт: второе нажатие «Заменить» создавало второй новый расходник
+    private var isReplacing = false
     
     init {
         loadConsumable()
@@ -158,10 +170,13 @@ class ConsumableDetailViewModel @Inject constructor(
         newCost: Double?,
         isInstalledAtService: Boolean,
         serviceCost: Double?,
-        replacementDate: Long = System.currentTimeMillis(),
+        replacementDate: Long,
+        replacementMileage: Int,
         levelDrop: OilLevelDropInput? = null,
         onReplaced: () -> Unit
     ) {
+        if (isReplacing) return
+        isReplacing = true
         viewModelScope.launch {
             try {
                 val state = _uiState.value
@@ -173,7 +188,8 @@ class ConsumableDetailViewModel @Inject constructor(
                     // а не «сейчас» (при замене задним числом история врала)
                     val updatedOld = oldConsumable.copy(
                         isActive = false,
-                        replacementMileage = state.currentMileage,
+                        // Пробег — введённый, а не текущий у машины: замену вносят задним числом
+                        replacementMileage = replacementMileage,
                         replacementDate = replacementDate,
                         oilLevelDropMl = if (levelDrop != null) levelDrop.ml else oldConsumable.oilLevelDropMl,
                         oilLevelDropFraction = if (levelDrop != null) levelDrop.fraction else oldConsumable.oilLevelDropFraction,
@@ -191,7 +207,7 @@ class ConsumableDetailViewModel @Inject constructor(
                         // Уровень относится к старому маслу — новому его не наследовать
                         oilLevelDropMl = null,
                         oilLevelDropFraction = null,
-                        installationMileage = state.currentMileage,
+                        installationMileage = replacementMileage,
                         installationDate = replacementDate,
                         cost = newCost,
                         isInstalledAtService = isInstalledAtService,
@@ -205,7 +221,7 @@ class ConsumableDetailViewModel @Inject constructor(
                     consumableRepository.insertConsumable(newConsumable)
                     
                     // Обновляем пробег автомобиля до максимального
-                    carRepository.updateCarMileageIfNeeded(oldConsumable.carId, state.currentMileage)
+                    carRepository.updateCarMileageIfNeeded(oldConsumable.carId, replacementMileage)
                     
                     // Уведомляем о изменении данных
                     dataChangeNotifier.notifyDataChanged()
@@ -214,34 +230,48 @@ class ConsumableDetailViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 _uiState.value = ConsumableDetailUiState.Error(e.message ?: "Ошибка замены")
+            } finally {
+                isReplacing = false
             }
         }
     }
     
     // Замена на другой расходник (просто деактивация)
-    fun replaceWithDifferentConsumable(levelDrop: OilLevelDropInput? = null, onReplaced: () -> Unit) {
+    fun replaceWithDifferentConsumable(
+        replacementDate: Long,
+        replacementMileage: Int,
+        levelDrop: OilLevelDropInput? = null,
+        onReplaced: (date: Long, mileage: Int) -> Unit
+    ) {
+        if (isReplacing) return
+        isReplacing = true
         viewModelScope.launch {
             try {
                 val state = _uiState.value
                 if (state is ConsumableDetailUiState.Success) {
                     val currentTime = System.currentTimeMillis()
+                    // Дата и пробег — введённые: раньше всегда ставились «сейчас» и текущий
+                    // пробег машины, даже если замену вносили задним числом
                     val updatedConsumable = state.consumable.copy(
                         isActive = false,
-                        replacementMileage = state.currentMileage,
-                        replacementDate = currentTime,
+                        replacementMileage = replacementMileage,
+                        replacementDate = replacementDate,
                         oilLevelDropMl = if (levelDrop != null) levelDrop.ml else state.consumable.oilLevelDropMl,
                         oilLevelDropFraction = if (levelDrop != null) levelDrop.fraction else state.consumable.oilLevelDropFraction,
                         updatedAt = currentTime
                     )
                     consumableRepository.updateConsumable(updatedConsumable)
                     // Обновляем пробег автомобиля до максимального
-                    carRepository.updateCarMileageIfNeeded(state.consumable.carId, state.currentMileage)
+                    carRepository.updateCarMileageIfNeeded(state.consumable.carId, replacementMileage)
                     // Уведомляем о изменении данных
                     dataChangeNotifier.notifyDataChanged()
-                    onReplaced()
+                    // Новый расходник откроется с этой же датой и пробегом установки
+                    onReplaced(replacementDate, replacementMileage)
                 }
             } catch (e: Exception) {
                 _uiState.value = ConsumableDetailUiState.Error(e.message ?: "Ошибка замены")
+            } finally {
+                isReplacing = false
             }
         }
     }
@@ -251,7 +281,7 @@ class ConsumableDetailViewModel @Inject constructor(
     /** Падение уровня к замене — указать или исправить на уже заменённом масле */
     fun setOilLevelDrop(input: OilLevelDropInput) {
         val state = _uiState.value as? ConsumableDetailUiState.Success ?: return
-        viewModelScope.launch {
+        runAction {
             consumableRepository.updateConsumable(
                 state.consumable.copy(
                     oilLevelDropMl = input.ml,
@@ -269,7 +299,7 @@ class ConsumableDetailViewModel @Inject constructor(
      * момент, и все интервалы, указанные долей щупа, пересчитаются.
      */
     fun setDipstickVolume(volume: Double, isGuess: Boolean) {
-        viewModelScope.launch {
+        runAction {
             carRepository.setOilDipstickVolume(carId, volume, isGuess)
             dataChangeNotifier.notifyDataChanged()
         }
@@ -277,7 +307,7 @@ class ConsumableDetailViewModel @Inject constructor(
 
     /** Новый долив (existing == null) или правка — через copy, как все формы (правило 1) */
     fun saveTopUp(existing: OilTopUp?, date: Long, mileage: Int, volume: Double, cost: Double?) {
-        viewModelScope.launch {
+        runAction {
             val now = System.currentTimeMillis()
             if (existing == null) {
                 oilTopUpRepository.insertTopUp(
@@ -296,16 +326,27 @@ class ConsumableDetailViewModel @Inject constructor(
                     existing.copy(date = date, mileage = mileage, volume = volume, cost = cost, updatedAt = now)
                 )
             }
-            carRepository.updateCarMileageIfNeeded(carId, mileage)
+            // Правка долива с уменьшением пробега пересчитывает пробег машины
+            carRepository.updateCarMileageAfterEdit(carId, existing?.mileage, mileage)
             dataChangeNotifier.notifyDataChanged()
         }
     }
 
     fun deleteTopUp(topUp: OilTopUp) {
-        viewModelScope.launch {
+        runAction {
             oilTopUpRepository.deleteTopUp(topUp)
             carRepository.updateCarMileageAfterDelete(carId, topUp.mileage)
             dataChangeNotifier.notifyDataChanged()
+        }
+    }
+
+    private fun runAction(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                _actionError.value = e.message ?: e.javaClass.simpleName
+            }
         }
     }
 }

@@ -11,12 +11,12 @@ import com.carlog.data.backup.BackupEventLog
 import com.carlog.data.backup.BackupInfo
 import com.carlog.data.backup.BackupLogEntry
 import com.carlog.data.backup.BackupLogStore
+import com.carlog.data.backup.RestoreSafety
 import com.carlog.data.backup.BackupPrefs
 import com.carlog.data.backup.BackupScheduler
 import com.carlog.data.backup.BatteryOptimizationHintPolicy
 import com.carlog.data.backup.CloudBackupManager
 import com.carlog.data.backup.YandexAuthManager
-import com.carlog.data.local.CarLogDatabase
 import com.carlog.data.preferences.AppPreferences
 import com.carlog.data.preferences.Currency
 import com.carlog.data.preferences.ThemeMode
@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
 import javax.inject.Inject
@@ -50,15 +52,16 @@ data class CloudBackupState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
-    private val database: CarLogDatabase,
     private val cloudBackupManager: CloudBackupManager,
     private val backupScheduler: BackupScheduler,
     private val yandexAuthManager: YandexAuthManager,
     private val backupLogStore: BackupLogStore,
+    private val restoreSafety: RestoreSafety,
+    private val reminderScheduler: com.carlog.data.reminders.ReminderScheduler,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val databaseBackup = DatabaseBackup(database, context)
+    private val databaseBackup = DatabaseBackup(context, restoreSafety)
     private val backupPrefs = context.getSharedPreferences(BackupPrefs.NAME, Context.MODE_PRIVATE)
 
     private val _cloudBackupState = MutableStateFlow(CloudBackupState())
@@ -166,6 +169,18 @@ class SettingsViewModel @Inject constructor(
     val oilConsumptionEnabled: StateFlow<Boolean> = appPreferences.oilConsumptionEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    // === Напоминания о сроках (1.5.0) ===
+
+    val remindersEnabled: StateFlow<Boolean> = appPreferences.remindersEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setRemindersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setRemindersEnabled(enabled)
+            reminderScheduler.apply(enabled)
+        }
+    }
+
     fun setOilConsumptionEnabled(enabled: Boolean) {
         viewModelScope.launch { appPreferences.setOilConsumptionEnabled(enabled) }
     }
@@ -202,6 +217,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun generateBackupFileName(): String = databaseBackup.generateBackupFileName()
+
+    // === Откат восстановления ===
+
+    /** Когда сделана копия базы перед последним восстановлением; null — откатывать нечего */
+    suspend fun rollbackPointTime(): Long? = withContext(Dispatchers.IO) { restoreSafety.rollbackPointTime() }
+
+    /** Вернуть базу, какой она была до последнего восстановления. Дальше — перезапуск */
+    suspend fun rollbackRestore(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { restoreSafety.rollback() }
+    }
 
     // === Яндекс.Диск ===
 

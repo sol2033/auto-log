@@ -368,7 +368,8 @@ class AddRefuelingViewModel @Inject constructor(
 
                 // Обновляем пробег автомобиля до максимального. Берём разобранное значение:
                 // toInt() по сырому вводу падал на «80 000», уже прошедшем проверку
-                carRepository.updateCarMileageIfNeeded(carId, mileageValue!!)
+                // Уменьшили пробег заправки — пробег машины пересчитывается, а не только растёт
+                carRepository.updateCarMileageAfterEdit(carId, existing?.mileage, mileageValue!!)
                 
                 // Уведомляем о изменении данных
                 dataChangeNotifier.notifyDataChanged()

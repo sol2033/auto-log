@@ -188,7 +188,8 @@ class ReportExportViewModel @Inject constructor(
                 val document = withContext(computationDispatcher) {
                     val statistics = StatisticsCalculator.calculate(
                         source,
-                        range.toStatisticsQuery(today, current.includeAccidents)
+                        // Подписи категорий и месяцев — на языке приложения (его ставит MainActivity)
+                        range.toStatisticsQuery(today, current.includeAccidents, java.util.Locale.getDefault())
                     )
                     ReportComposer(strings, currency, today, oilUnit).compose(source, statistics, options)
                 }

@@ -130,6 +130,21 @@ class CarRepository @Inject constructor(
         updateMileage(carId, newMileage)
     }
     
+    /**
+     * Пробег после сохранения записи. [oldMileage] — пробег записи до правки (null — новая).
+     *
+     * Только поднимать мало: исправили опечатку «150 000» на «15 000» — и у машины навсегда
+     * оставалось 150 000, хотя пробег — максимум по записям (§3.2). Если пробег записи
+     * уменьшили, пересчитываем как после удаления (по прежнему значению), а потом
+     * поднимаем по новому, как при добавлении (1.5.0).
+     */
+    suspend fun updateCarMileageAfterEdit(carId: Long, oldMileage: Int?, newMileage: Int) {
+        if (oldMileage != null && newMileage < oldMileage) {
+            updateCarMileageAfterDelete(carId, oldMileage)
+        }
+        updateCarMileageIfNeeded(carId, newMileage)
+    }
+
     // Максимальный пробег, зафиксированный в записях машины (0 — если записей нет)
     suspend fun getMaxRecordedMileage(carId: Long): Int = recordedMaxMileages(carId).maxOrNull() ?: 0
 

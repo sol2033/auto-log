@@ -51,7 +51,9 @@ data class StatisticsQuery(
     val endDate: Long,
     val grouping: StatisticsGrouping,
     val mileageFilter: MileageFilter = MileageFilter.AllMileage,
-    val excludeAccidents: Boolean = true
+    val excludeAccidents: Boolean = true,
+    /** Язык подписей: категорий, недель, месяцев (см. [StatisticsLabels]) */
+    val locale: Locale = Locale("ru")
 )
 
 /**
@@ -108,13 +110,14 @@ object StatisticsCalculator {
 
         // Запчасти, чья стоимость уже учтена в стоимости события, из «отдельных» исключаются:
         // иначе одни и те же деньги считались бы дважды (обслуживание — и раньше,
-        // ДТП — источник двойного учёта: repairCost аварии уже включает свои запчасти)
-        val partIdsInBreakdowns =
-            filteredByMileage.breakdowns.flatMap { it.installedPartIds ?: emptyList() }
+        // ДТП — источник двойного учёта: repairCost аварии уже включает свои запчасти).
+        // Связи берутся у ВСЕХ событий машины, а не только попавших в период: запчасть события
+        // можно править в модуле «Запчасти», и если её дата уехала из периода события, она
+        // считалась «отдельной» там, где самого события нет, — те же деньги второй раз (1.5.0).
         // Запчасти аварий исключаются и тогда, когда сами ДТП из расчёта убраны:
         // иначе «Исключить ДТП» переносило бы их цену в «Ремонты» как отдельные
-        val partIdsInAccidents =
-            filteredByMileage.accidents.flatMap { it.installedPartIds ?: emptyList() }
+        val partIdsInBreakdowns = breakdowns.flatMap { it.installedPartIds ?: emptyList() }
+        val partIdsInAccidents = accidents.flatMap { it.installedPartIds ?: emptyList() }
         val countedPartIds = (partIdsInBreakdowns + partIdsInAccidents).toSet()
 
         // Filter parts: only those not already counted in breakdowns/accidents
@@ -148,6 +151,8 @@ object StatisticsCalculator {
             filterByPeriod(tollPayments, startDate, endDate)
         }
 
+        val labels = StatisticsLabels(query.locale)
+
         // Pre-calculate all periods once for reuse (optimization)
         val groupingType = query.grouping
         val allPeriods = generateAllPeriods(
@@ -162,13 +167,31 @@ object StatisticsCalculator {
         )
 
         // Calculate statistics
-        val fuelStats = calculateFuelStatistics(filteredRefuelings, car, allPeriods, groupingType)
+        // Состав каждого события — один раз на оба читателя (вкладки «Общая» и «Ремонты»).
+        // Запчасти события ищутся по всем записям машины: запчасть, чья дата разошлась
+        // с событием, всё равно его часть. Расходники событий — одной группировкой, а не
+        // фильтром всего списка для каждого события (было O(событий × расходников))
+        val partsById = parts.associateBy { it.id }
+        val consumablesByEvent = filteredConsumables
+            .filter { it.linkedMaintenanceId != null }
+            .groupBy { it.linkedMaintenanceId!! }
+        val eventSplits = filteredBreakdowns.associate { breakdown ->
+            breakdown.id to eventSplit(breakdown, consumablesByEvent, partsById)
+        }
+
+        val fuelStats = calculateFuelStatistics(filteredRefuelings, car, allPeriods, groupingType, labels)
         val generalStats = calculateGeneralStatistics(
-            car, filteredBreakdowns, filteredConsumables, filteredParts, filteredByMileage.parts, filteredAccidents, filteredRefuelings, filteredExpenses, filteredDocuments, filteredFines, filteredTolls, allPeriods, groupingType, mileageFilter
+            car, filteredBreakdowns, filteredConsumables, filteredParts, eventSplits, filteredAccidents, filteredRefuelings, filteredExpenses, filteredDocuments, filteredFines, filteredTolls, allPeriods, groupingType, mileageFilter, labels
         )
-        val repairsStats = calculateRepairsStatistics(filteredBreakdowns, filteredParts, filteredAccidents, allPeriods, groupingType)
+        val repairsStats = calculateRepairsStatistics(filteredBreakdowns, filteredParts, eventSplits, filteredAccidents, allPeriods, groupingType, labels)
+            ?.copy(
+                topParts = topParts(
+                    if (excludeAccidents) partIdsInAccidents.toSet().let { ids -> filteredByMileage.parts.filter { it.id !in ids } }
+                    else filteredByMileage.parts
+                )
+            )
         val consumablesStats = calculateConsumablesStatistics(filteredConsumables)
-        val expensesStats = calculateExpensesStatistics(filteredExpenses, allPeriods, groupingType)
+        val expensesStats = calculateExpensesStatistics(filteredExpenses, allPeriods, groupingType, labels)
 
         val oilStats = if (oilEnabled && car != null) {
             OilConsumptionCalculator.summarize(consumables, oilTopUps, car, car.currentMileage)
@@ -193,49 +216,38 @@ object StatisticsCalculator {
         if (ChronoUnit.DAYS.between(start, end) < 31) StatisticsGrouping.BY_DATE
         else StatisticsGrouping.BY_MONTH_YEAR
 
-    private fun formatDateLabel(date: LocalDate, groupingType: StatisticsGrouping, index: Int = 0): String {
+    private fun formatDateLabel(
+        date: LocalDate,
+        groupingType: StatisticsGrouping,
+        index: Int,
+        labels: StatisticsLabels
+    ): String {
         return when (groupingType) {
-            StatisticsGrouping.BY_DAY -> {
-                // Только число дня
-                date.dayOfMonth.toString()
-            }
+            // Только число дня
+            StatisticsGrouping.BY_DAY -> date.dayOfMonth.toString()
             StatisticsGrouping.BY_DATE -> date.format(DateTimeFormatter.ofPattern("dd.MM"))
-            StatisticsGrouping.BY_MONTH_YEAR -> {
-                val month = date.month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-                "$month ${date.year % 100}"
-            }
-            StatisticsGrouping.BY_WEEK_TWO_WEEKS -> {
-                // Просто "неделя 1", "неделя 2"
-                "неделя ${index + 1}"
-            }
-            StatisticsGrouping.BY_WEEK_MONTH -> {
-                // Для месяца: "неделя 1", "неделя 2", "неделя 3", "неделя 4"
-                "неделя ${index + 1}"
-            }
-            StatisticsGrouping.BY_MONTH -> {
-                // Названия месяцев: дек, янв, фев
-                date.month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-            }
-            StatisticsGrouping.BY_TWO_MONTHS -> {
-                // Названия месяцев для 6 месяцев (по 2 месяца)
-                val month1 = date.month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-                val month2 = date.plusMonths(1).month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-                "$month1-$month2"
-            }
-            StatisticsGrouping.BY_FOUR_MONTHS -> {
-                // Названия месяцев для года (по 4 месяца)
-                val month1 = date.month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-                val month4 = date.plusMonths(3).month.getDisplayName(TextStyle.SHORT, Locale("ru"))
-                "$month1-$month4"
-            }
+            StatisticsGrouping.BY_MONTH_YEAR -> "${labels.monthShort(date.month)} ${date.year % 100}"
+            // «неделя 1», «неделя 2», …
+            StatisticsGrouping.BY_WEEK_TWO_WEEKS,
+            StatisticsGrouping.BY_WEEK_MONTH -> labels.week(index + 1)
+            // Названия месяцев: дек, янв, фев
+            StatisticsGrouping.BY_MONTH -> labels.monthShort(date.month)
+            StatisticsGrouping.BY_TWO_MONTHS ->
+                "${labels.monthShort(date.month)}-${labels.monthShort(date.plusMonths(1).month)}"
+            StatisticsGrouping.BY_FOUR_MONTHS ->
+                "${labels.monthShort(date.month)}-${labels.monthShort(date.plusMonths(3).month)}"
         }
     }
-    
+
     /**
      * Генерация всех периодов в диапазоне (включая пустые).
      *
+     * Каждая точка — начало своего интервала; запись попадает в точку по [getGroupKey].
+     *
      * @param earliestData дата самого раннего события — нужна для «Всего времени», где
-     * формальное начало диапазона (2000 год) дало бы сотни пустых точек.
+     * формальное начало диапазона (2000 год) дало бы сотни пустых точек. Сдвигает только
+     * помесячные графики: у недельных и блочных набор точек задан самим периодом, а сдвиг
+     * уводил недели в будущее (1.5.0).
      */
     private fun generateAllPeriods(
         startDate: Long,
@@ -245,30 +257,25 @@ object StatisticsCalculator {
     ): List<LocalDate> {
         val rangeStart = DateUtils.toLocalDate(startDate)
         val end = DateUtils.toLocalDate(endDate)
-        val start = if (earliestData != null && earliestData.isAfter(rangeStart)) earliestData else rangeStart
-        val now = LocalDate.now()
 
         val periods = mutableListOf<LocalDate>()
-        
+
         when (groupingType) {
             StatisticsGrouping.BY_DAY, StatisticsGrouping.BY_DATE -> {
                 // Генерируем все дни в диапазоне
-                var current = start
-                while (current.isBefore(end) || current.isEqual(end)) {
+                var current = rangeStart
+                while (!current.isAfter(end)) {
                     periods.add(current)
                     current = current.plusDays(1)
                 }
             }
-            StatisticsGrouping.BY_WEEK_TWO_WEEKS -> {
-                // 2 недели: 2 точки (неделя 1, неделя 2)
-                val week1Start = start.minusDays(start.dayOfWeek.value.toLong() - 1)
-                periods.add(week1Start)
-                periods.add(week1Start.plusWeeks(1))
-            }
-            StatisticsGrouping.BY_WEEK_MONTH -> {
-                // Месяц: 4 недели
-                var current = start.minusDays(start.dayOfWeek.value.toLong() - 1)
-                repeat(4) {
+            StatisticsGrouping.BY_WEEK_TWO_WEEKS, StatisticsGrouping.BY_WEEK_MONTH -> {
+                // Все календарные недели диапазона. Раньше «Месяцу» давали ровно 4 недели,
+                // а месяц от сегодняшнего дня захватывает 5: траты последней недели молча
+                // ложились в четвёртую (1.5.0)
+                var current = mondayOf(rangeStart)
+                val lastMonday = mondayOf(end)
+                while (!current.isAfter(lastMonday)) {
                     periods.add(current)
                     current = current.plusWeeks(1)
                 }
@@ -278,6 +285,7 @@ object StatisticsCalculator {
                 // поэтому точки должны покрывать весь диапазон. Раньше здесь жёстко брались
                 // 3 последних месяца от «сегодня», и записи из неполного первого месяца
                 // (диапазон начинается с now.minusMonths(3)) молча пропадали с графика.
+                val start = if (earliestData != null && earliestData.isAfter(rangeStart)) earliestData else rangeStart
                 var current = start.withDayOfMonth(1)
                 val lastMonth = end.withDayOfMonth(1)
                 while (!current.isAfter(lastMonth)) {
@@ -286,34 +294,35 @@ object StatisticsCalculator {
                 }
             }
             StatisticsGrouping.BY_TWO_MONTHS -> {
-                // 6 месяцев: 3 точки (по 2 месяца)
-                // Последний месяц - текущий
-                val currentMonth = now.withDayOfMonth(1)
-                periods.add(currentMonth.minusMonths(5)) // месяцы 1-2
-                periods.add(currentMonth.minusMonths(3)) // месяцы 3-4
-                periods.add(currentMonth.minusMonths(1)) // месяцы 5-6
+                // 6 месяцев: 3 точки по 2 месяца, последний блок кончается месяцем конца диапазона
+                val first = end.withDayOfMonth(1).minusMonths(5)
+                repeat(3) { periods.add(first.plusMonths(2L * it)) }
             }
             StatisticsGrouping.BY_FOUR_MONTHS -> {
-                // Год: 3 точки (по 4 месяца)
-                val currentMonth = now.withDayOfMonth(1)
-                periods.add(currentMonth.minusMonths(11)) // месяцы 1-4
-                periods.add(currentMonth.minusMonths(7))  // месяцы 5-8
-                periods.add(currentMonth.minusMonths(3))  // месяцы 9-12
+                // Год (с 1 января): 3 точки по 4 месяца от начала диапазона — янв-апр, май-авг,
+                // сен-дек. Раньше блоки отсчитывались назад от текущего месяца: весь год, кроме
+                // декабря, точки уезжали в прошлый год, а траты нового года сваливались
+                // в последний столбик (1.5.0)
+                val first = rangeStart.withDayOfMonth(1)
+                repeat(3) { periods.add(first.plusMonths(4L * it)) }
             }
         }
-        
+
         return periods
     }
-    
+
+    private fun mondayOf(date: LocalDate): LocalDate = date.minusDays(date.dayOfWeek.value.toLong() - 1)
+
     // Заполнение пустых периодов нулями
     private fun fillEmptyPeriods(
         data: Map<LocalDate, Double>,
         allPeriods: List<LocalDate>,
-        groupingType: StatisticsGrouping
+        groupingType: StatisticsGrouping,
+        labels: StatisticsLabels
     ): List<MonthlyCostItem> {
         return allPeriods.mapIndexed { index, period ->
             MonthlyCostItem(
-                month = formatDateLabel(period, groupingType, index),
+                month = formatDateLabel(period, groupingType, index, labels),
                 amount = data[period] ?: 0.0
             )
         }
@@ -402,9 +411,8 @@ object StatisticsCalculator {
         breakdowns: List<Breakdown>,
         consumables: List<Consumable>,
         parts: List<Part>,
-        // Запчасти событий сюда тоже входят: `parts` — только «отдельные», а стоимость
-        // обслуживания раскладывается по категориям через его собственные позиции
-        allPartsInScope: List<Part>,
+        // Раскладка стоимости каждого события по категориям (см. [eventSplit])
+        eventSplits: Map<Long, EventCostSplit>,
         accidents: List<Accident>,
         refuelings: List<Refueling>,
         expenses: List<Expense>,
@@ -413,7 +421,8 @@ object StatisticsCalculator {
         tolls: List<TollPayment>,
         allPeriods: List<LocalDate>,
         groupingType: StatisticsGrouping,
-        mileageFilter: MileageFilter
+        mileageFilter: MileageFilter,
+        labels: StatisticsLabels
     ): GeneralStatistics? {
         if (car == null) return null
         
@@ -424,20 +433,8 @@ object StatisticsCalculator {
         // запчастей раскладывается по собственным позициям: расходники — это ТО, а каждая
         // запчасть несёт свой тип. Итог раскладки равен partsCost события, так что суммы
         // категорий сходятся с карточкой и при обновлении не сдвигаются (§4.3 бизнес-логики)
-        val partsInScopeById = allPartsInScope.associateBy { it.id }
-        val eventsSplit = breakdowns.fold(com.carlog.domain.model.EventCostSplit.EMPTY) { acc, breakdown ->
-            // Расходники ищем по linkedMaintenanceId — по нему же ниже отбираются «отдельные»,
-            // поэтому одни и те же деньги не могут попасть в обе группы
-            val eventConsumables = consumables.filter { it.linkedMaintenanceId == breakdown.id }
-            val eventParts = breakdown.installedPartIds.orEmpty().mapNotNull { partsInScopeById[it] }
-            acc + com.carlog.domain.model.EventComposition.split(
-                partsCost = breakdown.partsCost,
-                fallbackType = com.carlog.domain.model.MaintenanceType.fromString(breakdown.maintenanceType),
-                consumableCosts = eventConsumables.map { it.cost },
-                partPrices = eventParts.map {
-                    com.carlog.domain.model.EventComposition.typeOfPart(it.maintenanceType) to it.price
-                }
-            )
+        val eventsSplit = breakdowns.fold(EventCostSplit.EMPTY) { acc, breakdown ->
+            acc + (eventSplits[breakdown.id] ?: EventCostSplit.EMPTY)
         }
 
         // ВСЕ услуги сервисов: работы обслуживаний, установка отдельных запчастей и работы
@@ -530,76 +527,76 @@ object StatisticsCalculator {
         val averageKmPerMonth = averageKmPerDay * 30.0
         
         // Find most expensive month
-        val mostExpensiveMonth = findMostExpensiveMonth(breakdowns, consumables, parts, accidents, refuelings, expenses, documents, fines, tolls)
+        val mostExpensiveMonth = findMostExpensiveMonth(breakdowns, consumables, parts, accidents, refuelings, expenses, documents, fines, tolls, labels)
         
         // Cost distribution
         val costDistribution = buildList {
             if (toCost > 0) {
                 add(CostDistributionItem(
-                    category = "ТО",
+                    category = labels.maintenance,
                     amount = toCost,
                     percentage = (toCost / totalCost * 100).toFloat()
                 ))
             }
             if (repairsCost > 0) {
                 add(CostDistributionItem(
-                    category = "Ремонты",
+                    category = labels.repairs,
                     amount = repairsCost,
                     percentage = (repairsCost / totalCost * 100).toFloat()
                 ))
             }
             if (modificationsCost > 0) {
                 add(CostDistributionItem(
-                    category = "Тюнинг",
+                    category = labels.modifications,
                     amount = modificationsCost,
                     percentage = (modificationsCost / totalCost * 100).toFloat()
                 ))
             }
             if (servicesCost > 0) {
                 add(CostDistributionItem(
-                    category = "Услуги сервисов",
+                    category = labels.services,
                     amount = servicesCost,
                     percentage = (servicesCost / totalCost * 100).toFloat()
                 ))
             }
             if (fuelCost > 0) {
                 add(CostDistributionItem(
-                    category = "Топливо",
+                    category = labels.fuel,
                     amount = fuelCost,
                     percentage = (fuelCost / totalCost * 100).toFloat()
                 ))
             }
             if (expensesCost > 0) {
                 add(CostDistributionItem(
-                    category = "Прочие расходы",
+                    category = labels.otherExpenses,
                     amount = expensesCost,
                     percentage = (expensesCost / totalCost * 100).toFloat()
                 ))
             }
             if (documentsCost > 0) {
                 add(CostDistributionItem(
-                    category = "Страховка и налоги",
+                    category = labels.documents,
                     amount = documentsCost,
                     percentage = (documentsCost / totalCost * 100).toFloat()
                 ))
             }
             if (finesCost > 0) {
                 add(CostDistributionItem(
-                    category = "Штрафы",
+                    category = labels.fines,
                     amount = finesCost,
                     percentage = (finesCost / totalCost * 100).toFloat()
                 ))
             }
             if (tollsCost > 0) {
                 add(CostDistributionItem(
-                    category = "Платные дороги",
+                    category = labels.tolls,
                     amount = tollsCost,
                     percentage = (tollsCost / totalCost * 100).toFloat()
                 ))
             }
             if (accidentsCost > 0) {
                 add(CostDistributionItem(
-                    category = "ДТП",
+                    category = labels.accidents,
                     amount = accidentsCost,
                     percentage = (accidentsCost / totalCost * 100).toFloat()
                 ))
@@ -607,7 +604,7 @@ object StatisticsCalculator {
         }
         
         // Cost trend (по месяцам)
-        val costTrend = calculateCostTrend(breakdowns, consumables, parts, accidents, refuelings, expenses, documents, fines, tolls, allPeriods, groupingType)
+        val costTrend = calculateCostTrend(breakdowns, consumables, parts, accidents, refuelings, expenses, documents, fines, tolls, allPeriods, groupingType, labels)
         
         // Определяем, нужно ли скрыть метрику км/день
         val shouldHideKmPerDay = when (mileageFilter) {
@@ -628,38 +625,54 @@ object StatisticsCalculator {
             costTrend = costTrend
         )
     }
+
+    /**
+     * Самые дорогие запчасти за период (1.5.0, §6.5 бизнес-логики): группировка по названию
+     * без учёта регистра и лишних пробелов, сумма цен (цена позиции — уже за все штуки).
+     * Это рейтинг, а не итог расходов, поэтому в нём и запчасти событий: их цена — та же,
+     * что внутри стоимости события. Запчасти ДТП — только когда ДТП не исключены.
+     */
+    internal fun topParts(parts: List<Part>, limit: Int = TOP_PARTS_LIMIT): List<TopPartItem> =
+        parts.filter { it.price > 0.0 }
+            .groupBy { it.name.trim().replace(Regex("\\s+"), " ").lowercase() }
+            .filterKeys { it.isNotEmpty() }
+            .map { (_, group) ->
+                val latest = group.maxBy { it.installDate }
+                TopPartItem(
+                    name = latest.name.trim().replace(Regex("\\s+"), " "),
+                    totalPrice = group.sumOf { it.price },
+                    count = group.size,
+                    lastInstallDate = DateUtils.toLocalDate(latest.installDate)
+                )
+            }
+            .sortedByDescending { it.totalPrice }
+            .take(limit)
+
+    private const val TOP_PARTS_LIMIT = 10
     
-    // Вспомогательная функция для получения ключа группировки
+    /**
+     * Точка графика, в которую попадает дата: начало её интервала среди [allPeriods].
+     *
+     * Для недель и блоков месяцев индекс считается делением от первой точки. Раньше бралась
+     * «ближайшая» точка по модулю разницы — и в году апрель уходил в блок «май-авг», а август
+     * в «сен-дек» (от апреля ближе начало мая, чем начало января). Даты за краями точек
+     * прижимаются к крайней.
+     */
     private fun getGroupKey(date: LocalDate, groupingType: StatisticsGrouping, allPeriods: List<LocalDate>): LocalDate {
+        val first = allPeriods.firstOrNull() ?: return date
+        fun pick(index: Long): LocalDate = allPeriods[index.coerceIn(0L, allPeriods.size - 1L).toInt()]
         return when (groupingType) {
             StatisticsGrouping.BY_DAY, StatisticsGrouping.BY_DATE -> date
-            StatisticsGrouping.BY_WEEK_TWO_WEEKS -> {
-                // Находим ближайший период (начало недели)
-                val weekStart = date.minusDays(date.dayOfWeek.value.toLong() - 1)
-                allPeriods.minByOrNull { Math.abs(ChronoUnit.DAYS.between(it, weekStart)) } ?: weekStart
-            }
-            StatisticsGrouping.BY_WEEK_MONTH -> {
-                // Находим начало недели
-                val weekStart = date.minusDays(date.dayOfWeek.value.toLong() - 1)
-                allPeriods.minByOrNull { Math.abs(ChronoUnit.DAYS.between(it, weekStart)) } ?: weekStart
-            }
-            StatisticsGrouping.BY_MONTH, StatisticsGrouping.BY_MONTH_YEAR -> {
-                // Первое число месяца
-                date.withDayOfMonth(1)
-            }
-            StatisticsGrouping.BY_TWO_MONTHS -> {
-                // Находим ближайший период (начало 2-месячного блока)
-                val monthStart = date.withDayOfMonth(1)
-                allPeriods.minByOrNull { Math.abs(ChronoUnit.MONTHS.between(it, monthStart)) } ?: monthStart
-            }
-            StatisticsGrouping.BY_FOUR_MONTHS -> {
-                // Находим ближайший период (начало 4-месячного блока)
-                val monthStart = date.withDayOfMonth(1)
-                allPeriods.minByOrNull { Math.abs(ChronoUnit.MONTHS.between(it, monthStart)) } ?: monthStart
-            }
+            StatisticsGrouping.BY_WEEK_TWO_WEEKS, StatisticsGrouping.BY_WEEK_MONTH ->
+                pick(Math.floorDiv(ChronoUnit.DAYS.between(first, mondayOf(date)), 7L))
+            StatisticsGrouping.BY_MONTH, StatisticsGrouping.BY_MONTH_YEAR -> date.withDayOfMonth(1)
+            StatisticsGrouping.BY_TWO_MONTHS ->
+                pick(Math.floorDiv(ChronoUnit.MONTHS.between(first, date.withDayOfMonth(1)), 2L))
+            StatisticsGrouping.BY_FOUR_MONTHS ->
+                pick(Math.floorDiv(ChronoUnit.MONTHS.between(first, date.withDayOfMonth(1)), 4L))
         }
     }
-    
+
     private fun findMostExpensiveMonth(
         breakdowns: List<Breakdown>,
         consumables: List<Consumable>,
@@ -669,7 +682,8 @@ object StatisticsCalculator {
         expenses: List<Expense>,
         documents: List<CarDocument>,
         fines: List<Fine>,
-        tolls: List<TollPayment>
+        tolls: List<TollPayment>,
+        labels: StatisticsLabels
     ): String? {
         // Group all costs by month
         val monthlyCosts = mutableMapOf<String, Double>()
@@ -736,8 +750,7 @@ object StatisticsCalculator {
         val dateParts = maxEntry.key.split("-")
         val year = dateParts[0].toInt()
         val month = dateParts[1].toInt()
-        val monthName = LocalDate.of(year, month, 1).month
-            .getDisplayName(TextStyle.FULL_STANDALONE, Locale("ru"))
+        val monthName = labels.monthFull(LocalDate.of(year, month, 1).month)
         
         return "$monthName $year"
     }
@@ -753,7 +766,8 @@ object StatisticsCalculator {
         fines: List<Fine>,
         tolls: List<TollPayment>,
         allPeriods: List<LocalDate>,
-        groupingType: StatisticsGrouping
+        groupingType: StatisticsGrouping,
+        labels: StatisticsLabels
     ): List<CostTrendItem> {
         val periodCosts = mutableMapOf<LocalDate, Double>()
         
@@ -815,7 +829,7 @@ object StatisticsCalculator {
         }
 
         // Заполняем пустые периоды
-        val filledData = fillEmptyPeriods(periodCosts, allPeriods, groupingType)
+        val filledData = fillEmptyPeriods(periodCosts, allPeriods, groupingType, labels)
         
         return filledData.mapIndexed { index, item ->
             CostTrendItem(
@@ -829,9 +843,11 @@ object StatisticsCalculator {
     private fun calculateRepairsStatistics(
         breakdowns: List<Breakdown>,
         parts: List<Part>,
+        eventSplits: Map<Long, EventCostSplit>,
         accidents: List<Accident>,
         allPeriods: List<LocalDate>,
-        groupingType: StatisticsGrouping
+        groupingType: StatisticsGrouping,
+        labels: StatisticsLabels
     ): RepairsStatistics? {
         if (breakdowns.isEmpty() && parts.isEmpty() && accidents.isEmpty()) return null
         
@@ -866,7 +882,7 @@ object StatisticsCalculator {
         }
         
         // Заполняем пустые периоды
-        val monthlyCostItems = fillEmptyPeriods(periodRepairCosts, allPeriods, groupingType)
+        val monthlyCostItems = fillEmptyPeriods(periodRepairCosts, allPeriods, groupingType, labels)
         
         // Parts vs Labor distribution
         // Note: 'parts' here only contains standalone parts (not from breakdowns, already filtered)
@@ -880,60 +896,52 @@ object StatisticsCalculator {
         val partsVsLabor = buildList {
             if (totalPartsCost > 0) {
                 add(CostDistributionItem(
-                    category = "Запчасти",
+                    category = labels.parts,
                     amount = totalPartsCost,
                     percentage = (totalPartsCost / total * 100).toFloat()
                 ))
             }
             if (totalLaborCost > 0) {
                 add(CostDistributionItem(
-                    category = "Работа",
+                    category = labels.labor,
                     amount = totalLaborCost,
                     percentage = (totalLaborCost / total * 100).toFloat()
                 ))
             }
         }
         
-        // Maintenance type distribution (Ремонт/ТО/Тюнинг) - только запчасти, БЕЗ услуг
+        // Распределение по типам (Ремонт/ТО/Тюнинг) — только запчасти, БЕЗ услуг.
+        // Та же раскладка по позициям, что и во вкладке «Общая». Раньше брался единственный
+        // `maintenanceType` события, а у события с расходниками выбор типа скрыт и в нём
+        // остаётся «Ремонт» по умолчанию — замена масла в отчёте числилась ремонтом (1.5.0)
         val maintenanceTypeDistribution = buildList {
-            val repairCost = breakdowns.filter { 
-                it.maintenanceType?.let { type -> 
-                    com.carlog.domain.model.MaintenanceType.fromString(type) == com.carlog.domain.model.MaintenanceType.REPAIR 
-                } ?: true // Старые записи без типа считаем ремонтами
-            }.sumOf { it.partsCost }
-            
-            val serviceCost = breakdowns.filter { 
-                it.maintenanceType?.let { type -> 
-                    com.carlog.domain.model.MaintenanceType.fromString(type) == com.carlog.domain.model.MaintenanceType.SCHEDULED_SERVICE 
-                } ?: false
-            }.sumOf { it.partsCost }
-            
-            val modificationCost = breakdowns.filter { 
-                it.maintenanceType?.let { type -> 
-                    com.carlog.domain.model.MaintenanceType.fromString(type) == com.carlog.domain.model.MaintenanceType.MODIFICATION 
-                } ?: false
-            }.sumOf { it.partsCost }
-            
+            val typesSplit = breakdowns.fold(EventCostSplit.EMPTY) { acc, breakdown ->
+                acc + (eventSplits[breakdown.id] ?: EventCostSplit.EMPTY)
+            }
+            val repairCost = typesSplit.repair
+            val serviceCost = typesSplit.scheduledService
+            val modificationCost = typesSplit.modification
+
             // Total только для запчастей (для процентов)
             val partsOnlyTotal = repairCost + serviceCost + modificationCost
             
             if (repairCost > 0) {
                 add(CostDistributionItem(
-                    category = "Ремонт",
+                    category = labels.repair,
                     amount = repairCost,
                     percentage = if (partsOnlyTotal > 0) (repairCost / partsOnlyTotal * 100).toFloat() else 0f
                 ))
             }
             if (serviceCost > 0) {
                 add(CostDistributionItem(
-                    category = "ТО",
+                    category = labels.maintenance,
                     amount = serviceCost,
                     percentage = if (partsOnlyTotal > 0) (serviceCost / partsOnlyTotal * 100).toFloat() else 0f
                 ))
             }
             if (modificationCost > 0) {
                 add(CostDistributionItem(
-                    category = "Тюнинг",
+                    category = labels.modifications,
                     amount = modificationCost,
                     percentage = if (partsOnlyTotal > 0) (modificationCost / partsOnlyTotal * 100).toFloat() else 0f
                 ))
@@ -1021,7 +1029,7 @@ object StatisticsCalculator {
         )
     }
     
-    private fun calculateFuelStatistics(refuelings: List<Refueling>, car: Car?, allPeriods: List<LocalDate>, groupingType: StatisticsGrouping): FuelStatistics? {
+    private fun calculateFuelStatistics(refuelings: List<Refueling>, car: Car?, allPeriods: List<LocalDate>, groupingType: StatisticsGrouping, labels: StatisticsLabels): FuelStatistics? {
         if (refuelings.isEmpty()) return null
         
         // Бензин / Газ / Дизель / Электро: все АИ — одна группа
@@ -1050,7 +1058,7 @@ object StatisticsCalculator {
                     refuelingsInGroup.sumOf { it.liters }
                 }
             
-            val monthlyLiters = fillEmptyPeriods(periodLiters, allPeriods, groupingType)
+            val monthlyLiters = fillEmptyPeriods(periodLiters, allPeriods, groupingType, labels)
             
             FuelTypeStatistics(
                 fuelType = fuelType,
@@ -1074,7 +1082,7 @@ object StatisticsCalculator {
                 refuelingsInGroup.sumOf { it.totalCost ?: 0.0 }
             }
         
-        val monthlyFuelCosts = fillEmptyPeriods(periodFuelCosts, allPeriods, groupingType)
+        val monthlyFuelCosts = fillEmptyPeriods(periodFuelCosts, allPeriods, groupingType, labels)
         
         return FuelStatistics(
             fuelTypes = fuelTypeStatistics,
@@ -1084,7 +1092,7 @@ object StatisticsCalculator {
         )
     }
 
-    private fun calculateExpensesStatistics(expenses: List<Expense>, allPeriods: List<LocalDate>, groupingType: StatisticsGrouping): ExpensesStatistics? {
+    private fun calculateExpensesStatistics(expenses: List<Expense>, allPeriods: List<LocalDate>, groupingType: StatisticsGrouping, labels: StatisticsLabels): ExpensesStatistics? {
         if (expenses.isEmpty()) return null
         
         val totalCost = expenses.sumOf { it.cost }
@@ -1113,7 +1121,7 @@ object StatisticsCalculator {
                 expensesInGroup.sumOf { it.cost }
             }
         
-        val monthlyExpenses = fillEmptyPeriods(periodExpenses, allPeriods, groupingType)
+        val monthlyExpenses = fillEmptyPeriods(periodExpenses, allPeriods, groupingType, labels)
         
         // Top categories
         val topCategories = expenses
@@ -1134,6 +1142,24 @@ object StatisticsCalculator {
             topCategories = topCategories
         )
     }
+
+    /**
+     * Стоимость запчастей события, разложенная по категориям: расходники — ТО, запчасти —
+     * по своему типу (§5 бизнес-логики). Расходники ищутся по `linkedMaintenanceId` — по нему
+     * же отбираются «отдельные», поэтому одни и те же деньги не попадут в обе группы.
+     */
+    private fun eventSplit(
+        breakdown: Breakdown,
+        consumablesByEvent: Map<Long, List<Consumable>>,
+        partsById: Map<Long, Part>
+    ): EventCostSplit = EventComposition.split(
+        partsCost = breakdown.partsCost,
+        fallbackType = MaintenanceType.fromString(breakdown.maintenanceType),
+        consumableCosts = consumablesByEvent[breakdown.id].orEmpty().map { it.cost },
+        partPrices = breakdown.installedPartIds.orEmpty().mapNotNull { partsById[it] }.map {
+            EventComposition.typeOfPart(it.maintenanceType) to it.price
+        }
+    )
 
     /** Деньги отдельного расходника: сам расходник и работа сервиса по нему */
     private fun Consumable.standaloneCost(): Double = (cost ?: 0.0) + (serviceCost ?: 0.0)

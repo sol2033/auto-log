@@ -26,8 +26,8 @@ android {
         applicationId = "com.carlog"
         minSdk = 29
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.4.1"
+        versionCode = 15
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -97,6 +97,13 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    // Robolectric-тесты форм (Compose UI на JVM) читают настоящие ресурсы и манифест
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
         }
     }
 
@@ -177,6 +184,13 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     // Заглушки DAO (у них десятки методов — писать руками неоправданно)
     testImplementation("io.mockk:mockk:1.13.9")
+    // UI-тесты форм без устройства: Compose на Robolectric (src/test/.../ui). Только для
+    // разработки — в APK не попадает
+    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.02.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core-ktx:1.5.0")
+    testImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     // MigrationTestHelper: прогон миграций БД на реальном SQLite устройства
     androidTestImplementation("androidx.room:room-testing:2.6.1")

@@ -472,6 +472,9 @@ fun NavGraph(
                 },
                 onNavigateToAddConsumable = { cId, category ->
                     navController.navigate(Screen.AddConsumable.createRoute(cId, category))
+                },
+                onNavigateToReplacement = { cId, category, date, mileage ->
+                    navController.navigate(Screen.AddConsumable.createReplacementRoute(cId, category, date, mileage))
                 }
             )
         }
@@ -485,6 +488,15 @@ fun NavGraph(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                // -1 — не задано: дата «сегодня», пробег — текущий у машины
+                navArgument("date") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("mileage") {
+                    type = NavType.IntType
+                    defaultValue = -1
                 }
             )
         ) { _ ->

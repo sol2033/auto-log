@@ -8,6 +8,7 @@ import com.carlog.data.local.dao.BreakdownDao
 import com.carlog.data.local.dao.CarDocumentDao
 import com.carlog.data.local.dao.ConsumableDao
 import com.carlog.data.local.dao.CarDao
+import com.carlog.data.local.dao.CarValuationDao
 import com.carlog.data.local.dao.ExpenseDao
 import com.carlog.data.local.dao.FineDao
 import com.carlog.data.local.dao.OilTopUpDao
@@ -40,6 +41,14 @@ data class StatisticsUiState(
     val excludeAccidents: Boolean = true,
     // Запрошен новый отсчёт среднего расхода: точкой отсчёта станет следующая заправка
     val fuelResetPending: Boolean = false,
+    // Что показывать — настройки этой машины (кнопка «Настроить», 1.5.0)
+    val settings: StatisticsSettings = StatisticsSettings(),
+    // Вкладки «Владение» и «Сравнение» — за всё время, без фильтров периода и пробега
+    val ownership: OwnershipStatistics? = null,
+    val comparison: ComparisonStatistics? = null,
+    val repairsChartMode: RepairsChartMode = RepairsChartMode.YEARS,
+    val repairsChartYear: Int? = null,
+    val repairsChart: CumulativeChart? = null,
     val isLoading: Boolean = true,
     val error: String? = null
 )
@@ -57,6 +66,7 @@ class StatisticsViewModel @Inject constructor(
     private val fineDao: FineDao,
     private val tollPaymentDao: TollPaymentDao,
     private val oilTopUpDao: OilTopUpDao,
+    private val valuationDao: CarValuationDao,
     private val appPreferences: AppPreferences,
     private val carRepository: CarRepository,
     private val refuelingRepository: RefuelingRepository,
@@ -70,9 +80,106 @@ class StatisticsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(StatisticsUiState())
     val uiState: StateFlow<StatisticsUiState> = _uiState.asStateFlow()
     
+    // Последние загруженные записи: смена настроек и режима графика пересчитывает
+    // производные статистики без повторного чтения базы
+    private var lastSource: StatisticsSource? = null
+    private var lastValuations: List<CarValuation> = emptyList()
+
     init {
         loadStatistics()
         observeDataChanges()
+        observeSettings()
+    }
+
+    private fun observeSettings() {
+        viewModelScope.launch {
+            appPreferences.statisticsSettings(carId).collectLatest { settings ->
+                if (settings == _uiState.value.settings) return@collectLatest
+                _uiState.value = _uiState.value.copy(settings = settings)
+                recalculateDerived()
+            }
+        }
+    }
+
+    fun setBlockVisible(block: StatisticsBlock, visible: Boolean) {
+        viewModelScope.launch { appPreferences.setStatisticsBlockVisible(carId, block, visible) }
+    }
+
+    fun setRepairsUnit(unit: RepairsChartUnit) {
+        viewModelScope.launch { appPreferences.setRepairsChartUnit(carId, unit) }
+    }
+
+    fun setRepairsAccumulation(accumulation: RepairsAccumulation) {
+        viewModelScope.launch { appPreferences.setRepairsAccumulation(carId, accumulation) }
+    }
+
+    fun setRepairsScope(scope: RepairsScope) {
+        viewModelScope.launch { appPreferences.setRepairsScope(carId, scope) }
+    }
+
+    fun setRepairsChartMode(mode: RepairsChartMode) {
+        _uiState.value = _uiState.value.copy(repairsChartMode = mode)
+        rebuildRepairsChart()
+    }
+
+    fun setRepairsChartYear(year: Int) {
+        _uiState.value = _uiState.value.copy(repairsChartYear = year)
+        rebuildRepairsChart()
+    }
+
+    private fun rebuildRepairsChart() {
+        val state = _uiState.value
+        _uiState.value = state.copy(repairsChart = repairsChart(state.ownership, state))
+    }
+
+    private fun repairsChart(ownership: OwnershipStatistics?, state: StatisticsUiState): CumulativeChart? {
+        if (ownership == null || !state.settings.isVisible(StatisticsBlock.REPAIRS_CUMULATIVE)) return null
+        return RepairsCumulative.build(
+            entries = ownership.repairsEntries,
+            ownershipStart = ownership.ownershipStart,
+            today = LocalDate.now(),
+            purchasePrice = ownership.purchasePrice,
+            settings = state.settings,
+            mode = state.repairsChartMode,
+            selectedYear = state.repairsChartYear,
+            locale = java.util.Locale.getDefault()
+        )
+    }
+
+    /** «Владение» и «Сравнение» по уже загруженным записям */
+    private suspend fun recalculateDerived() {
+        val source = lastSource ?: return
+        val state = _uiState.value
+        val (ownership, comparison) = withContext(computationDispatcher) {
+            derivedStatistics(source, lastValuations, state.settings, state.excludeAccidents)
+        }
+        val updated = _uiState.value.copy(ownership = ownership, comparison = comparison)
+        _uiState.value = updated.copy(repairsChart = repairsChart(ownership, updated))
+    }
+
+    /** Скрытые вкладкой блоки не считаются вовсе */
+    private fun derivedStatistics(
+        source: StatisticsSource,
+        valuations: List<CarValuation>,
+        settings: StatisticsSettings,
+        excludeAccidents: Boolean
+    ): Pair<OwnershipStatistics?, ComparisonStatistics?> {
+        val needOwnership = settings.anyVisible(StatisticsTab.OWNERSHIP)
+        val needComparison = settings.anyVisible(StatisticsTab.COMPARISON)
+        if (!needOwnership && !needComparison) return null to null
+        val today = LocalDate.now()
+        val locale = java.util.Locale.getDefault()
+        val ledger = CostLedger.build(source, excludeAccidents)
+        val ownership = if (needOwnership) {
+            OwnershipCalculator.calculate(
+                source, valuations, ledger, OwnershipQuery(today, excludeAccidents, settings, locale)
+            )
+        } else null
+        val comparison = if (needComparison) {
+            val start = source.car?.purchaseDate?.let(DateUtils::toLocalDate)
+            ComparisonCalculator.calculate(ledger, start, today, settings, locale)
+        } else null
+        return ownership to comparison
     }
 
     /**
@@ -165,7 +272,9 @@ class StatisticsViewModel @Inject constructor(
                 
             // Load all data
             val car = carDao.getCarById(carId).firstOrNull()
-            val accidents = accidentDao.getAccidentsByPeriod(carId, startDate, endDate).firstOrNull() ?: emptyList()
+            // Все аварии, а не только периода: калькулятор сам фильтрует по датам, а связи
+            // «авария — её запчасти» нужны целиком, чтобы запчасть ДТП не считалась отдельной
+            val accidents = accidentDao.getAccidentsByCarId(carId).firstOrNull() ?: emptyList()
             val breakdowns = breakdownDao.getBreakdownsByCarId(carId).firstOrNull() ?: emptyList()
             val consumables = consumableDao.getConsumablesByCarId(carId).firstOrNull() ?: emptyList()
             val parts = partDao.getPartsByCarId(carId).firstOrNull() ?: emptyList()
@@ -176,41 +285,51 @@ class StatisticsViewModel @Inject constructor(
             val tollPayments = tollPaymentDao.getTollPaymentsByCarId(carId).firstOrNull() ?: emptyList()
             val oilTopUps = oilTopUpDao.getTopUpsByCarId(carId).firstOrNull() ?: emptyList()
             val oilEnabled = appPreferences.oilConsumptionEnabled.firstOrNull() ?: true
+            val valuations = valuationDao.getValuationsByCarId(carId).firstOrNull() ?: emptyList()
+            val settings = _uiState.value.settings
                 
             // Фильтрация и агрегация — вне главного потока: списки могут быть большими,
             // а раньше всё считалось прямо в UI-потоке (индикатор загрузки не успевал отрисоваться)
-            val statistics = withContext(computationDispatcher) {
+            val source = StatisticsSource(
+                car = car,
+                accidents = accidents,
+                breakdowns = breakdowns,
+                consumables = consumables,
+                parts = parts,
+                refuelings = refuelings,
+                expenses = expenses,
+                documents = documents,
+                fines = fines,
+                tollPayments = tollPayments,
+                oilTopUps = oilTopUps,
+                oilEnabled = oilEnabled
+            )
+            lastSource = source
+            lastValuations = valuations
+            val (statistics, derived) = withContext(computationDispatcher) {
                 StatisticsCalculator.calculate(
-                    StatisticsSource(
-                        car = car,
-                        accidents = accidents,
-                        breakdowns = breakdowns,
-                        consumables = consumables,
-                        parts = parts,
-                        refuelings = refuelings,
-                        expenses = expenses,
-                        documents = documents,
-                        fines = fines,
-                        tollPayments = tollPayments,
-                        oilTopUps = oilTopUps,
-                        oilEnabled = oilEnabled
-                    ),
+                    source,
                     StatisticsQuery(
                         startDate = startDate,
                         endDate = endDate,
                         grouping = groupingFor(period, specificMonth),
                         mileageFilter = mileageFilter,
-                        excludeAccidents = excludeAccidents
+                        excludeAccidents = excludeAccidents,
+                        // Язык приложения: MainActivity ставит его локалью по умолчанию
+                        locale = java.util.Locale.getDefault()
                     )
-                )
+                ) to derivedStatistics(source, valuations, settings, excludeAccidents)
             }
 
-            _uiState.value = _uiState.value.copy(
+            val updated = _uiState.value.copy(
                 statistics = statistics,
+                ownership = derived.first,
+                comparison = derived.second,
                 fuelResetPending = car?.fuelResetPending == true,
                 isLoading = false,
                 error = null
             )
+            _uiState.value = updated.copy(repairsChart = repairsChart(derived.first, updated))
                 
         } catch (e: Exception) {
             _uiState.value = _uiState.value.copy(

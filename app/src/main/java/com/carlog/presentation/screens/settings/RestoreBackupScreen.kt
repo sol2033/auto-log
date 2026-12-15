@@ -18,7 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.res.stringResource
+import com.carlog.R
 import com.carlog.data.backup.BackupInfo
+import com.carlog.presentation.screens.backup.restoreErrorMessage
 import com.carlog.util.AppRestart
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -61,10 +64,10 @@ fun RestoreBackupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Восстановление данных") },
+                title = { Text(stringResource(R.string.restore_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -96,12 +99,12 @@ fun RestoreBackupScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Ошибка загрузки",
+                            text = stringResource(R.string.restore_load_error),
                             style = MaterialTheme.typography.titleLarge
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = error ?: "Неизвестная ошибка",
+                            text = error ?: stringResource(R.string.restore_unknown_error),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -122,12 +125,12 @@ fun RestoreBackupScreen(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Нет резервных копий",
+                            text = stringResource(R.string.restore_no_backups),
                             style = MaterialTheme.typography.titleLarge
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Создайте первую резервную копию в настройках",
+                            text = stringResource(R.string.restore_no_backups_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -141,7 +144,7 @@ fun RestoreBackupScreen(
                     ) {
                         item {
                             Text(
-                                text = "Выберите резервную копию для восстановления:",
+                                text = stringResource(R.string.restore_pick),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
@@ -168,10 +171,10 @@ fun RestoreBackupScreen(
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Подтверждение восстановления") },
+            title = { Text(stringResource(R.string.restore_confirm_title)) },
             text = {
                 Column {
-                    Text("Внимание! Текущие данные будут заменены данными из резервной копии:")
+                    Text(stringResource(R.string.restore_confirm_warning))
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = selectedBackup!!.fileName,
@@ -184,9 +187,14 @@ fun RestoreBackupScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "После восстановления приложение будет перезапущено.",
+                        text = stringResource(R.string.restore_restart_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.restore_rollback_note),
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             },
@@ -201,7 +209,7 @@ fun RestoreBackupScreen(
                                 onSuccess = {
                                     Toast.makeText(
                                         context,
-                                        "Данные восстановлены! Перезапуск...",
+                                        context.getString(R.string.restore_done_restarting),
                                         Toast.LENGTH_SHORT
                                     ).show()
 
@@ -213,7 +221,7 @@ fun RestoreBackupScreen(
                                     isRestoring = false
                                     Toast.makeText(
                                         context,
-                                        "Ошибка восстановления: ${e.message}",
+                                        restoreErrorMessage(context, e, R.string.restore_failed),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
@@ -225,7 +233,7 @@ fun RestoreBackupScreen(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Восстановить")
+                    Text(stringResource(R.string.cloud_restore))
                 }
             },
             dismissButton = {
@@ -233,7 +241,7 @@ fun RestoreBackupScreen(
                     onClick = { showConfirmDialog = false },
                     enabled = !isRestoring
                 ) {
-                    Text("Отмена")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )
@@ -289,7 +297,7 @@ fun BackupCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = formatFileSize(backup.size),
+                    text = formatFileSize(LocalContext.current, backup.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -303,10 +311,10 @@ private fun formatTimestamp(timestamp: Long): String {
     return sdf.format(Date(timestamp))
 }
 
-private fun formatFileSize(bytes: Long): String {
+private fun formatFileSize(context: android.content.Context, bytes: Long): String {
     return when {
-        bytes < 1024 -> "$bytes Б"
-        bytes < 1024 * 1024 -> "${(bytes / 1024.0).roundToInt()} КБ"
-        else -> "${(bytes / (1024.0 * 1024)).roundToInt()} МБ"
+        bytes < 1024 -> context.getString(R.string.file_size_bytes, bytes.toInt())
+        bytes < 1024 * 1024 -> context.getString(R.string.file_size_kb, (bytes / 1024.0).roundToInt())
+        else -> context.getString(R.string.file_size_mb, (bytes / (1024.0 * 1024)).roundToInt())
     }
 }

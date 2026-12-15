@@ -10,6 +10,12 @@ import com.carlog.data.local.dao.ExpenseDao
 import com.carlog.data.local.dao.FineDao
 import com.carlog.data.local.dao.OilTopUpDao
 import com.carlog.data.local.dao.TollPaymentDao
+import com.carlog.data.local.dao.CarValuationDao
+import com.carlog.domain.model.CarValuation
+import com.carlog.domain.model.StatisticsBlock
+import com.carlog.domain.model.StatisticsSettings
+import com.carlog.domain.model.StatisticsTab
+import io.mockk.coVerify
 import com.carlog.data.preferences.AppPreferences
 import com.carlog.domain.model.OilConsumptionCalculator
 import com.carlog.domain.model.OilTopUp
@@ -67,6 +73,8 @@ class StatisticsViewModelTest {
     private val fineDao = mockk<FineDao>(relaxed = true)
     private val oilTopUpDao = mockk<OilTopUpDao>(relaxed = true)
     private val tollPaymentDao = mockk<TollPaymentDao>(relaxed = true)
+    private val valuationDao = mockk<CarValuationDao>(relaxed = true)
+    private val settingsFlow = MutableStateFlow(StatisticsSettings())
     private val appPreferences = mockk<AppPreferences>(relaxed = true)
     private val carRepository = mockk<CarRepository>(relaxed = true)
     private val refuelingRepository = mockk<RefuelingRepository>(relaxed = true)
@@ -104,8 +112,12 @@ class StatisticsViewModelTest {
         updatedAt = now
     )
 
+    // Подписи категорий берутся из языка приложения (Locale.getDefault) — тесты сверяют русские
+    private val systemLocale = java.util.Locale.getDefault()
+
     @Before
     fun setUp() {
+        java.util.Locale.setDefault(java.util.Locale("ru"))
         Dispatchers.setMain(dispatcher)
         every { dataChangeNotifier.dataVersion } returns dataVersion
         every { carDao.getCarById(1) } returns flowOf(car)
@@ -119,15 +131,20 @@ class StatisticsViewModelTest {
         every { oilTopUpDao.getTopUpsByCarId(1) } returns flowOf(emptyList())
         every { tollPaymentDao.getTollPaymentsByCarId(1) } returns flowOf(emptyList())
         every { appPreferences.oilConsumptionEnabled } returns flowOf(true)
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns flowOf(emptyList())
+        every { accidentDao.getAccidentsByCarId(1) } returns flowOf(emptyList())
+        every { valuationDao.getValuationsByCarId(1) } returns flowOf(emptyList())
+        every { appPreferences.statisticsSettings(1) } returns settingsFlow
     }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        Dispatchers.resetMain()
+        java.util.Locale.setDefault(systemLocale)
+    }
 
     private fun viewModel() = StatisticsViewModel(
         accidentDao, breakdownDao, consumableDao, carDao,
-        partDao, refuelingDao, expenseDao, documentDao, fineDao, tollPaymentDao, oilTopUpDao, appPreferences,
+        partDao, refuelingDao, expenseDao, documentDao, fineDao, tollPaymentDao, oilTopUpDao, valuationDao, appPreferences,
         carRepository, refuelingRepository, dataChangeNotifier,
         dispatcher,
         SavedStateHandle(mapOf("carId" to 1L))
@@ -225,7 +242,7 @@ class StatisticsViewModelTest {
     @Test
     fun `запчасти из ДТП не учитываются вторично в ремонтах`() = runTest(dispatcher) {
         every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, 5_000.0)))
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = listOf(10), repairCost = 5_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -244,7 +261,7 @@ class StatisticsViewModelTest {
     @Test
     fun `стоимость за км не включает ремонт по ДТП`() = runTest(dispatcher) {
         every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, 5_000.0)))
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = listOf(10), repairCost = 5_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -280,7 +297,7 @@ class StatisticsViewModelTest {
     /** Регрессия: ДТП не проходили фильтр по пробегу и попадали в расчёт целиком */
     @Test
     fun `ДТП вне диапазона пробега исключается фильтром`() = runTest(dispatcher) {
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 50_000.0, mileage = 10_000)))
 
         val vm = viewModelWithAccidents()
@@ -296,7 +313,7 @@ class StatisticsViewModelTest {
     /** 1.4.1: при входе в статистику ДТП исключены, галочка возвращает их в расчёт */
     @Test
     fun `ДТП по умолчанию исключены и включаются галочкой`() = runTest(dispatcher) {
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 50_000.0)))
 
         val vm = viewModel()
@@ -320,7 +337,7 @@ class StatisticsViewModelTest {
     fun `исключённое ДТП не протекает в ремонты через свои запчасти`() = runTest(dispatcher) {
         every { partDao.getPartsByCarId(1) } returns
             flowOf(listOf(part(10, 5_000.0), part(11, 700.0).copy(installationType = "Самостоятельно")))
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = listOf(10), repairCost = 5_000.0)))
 
         val vm = viewModel()
@@ -857,7 +874,7 @@ class StatisticsViewModelTest {
 
     @Test
     fun `выплаченная компенсация идёт в расходы по ДТП`() = runTest(dispatcher) {
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 20_000.0, compensationPaid = 30_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -870,7 +887,7 @@ class StatisticsViewModelTest {
 
     @Test
     fun `полученная выплата уменьшает расходы по ДТП`() = runTest(dispatcher) {
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 50_000.0, kaskoPayout = 30_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -891,7 +908,7 @@ class StatisticsViewModelTest {
     @Test
     fun `выплата больше ремонта не уводит расходы в минус`() = runTest(dispatcher) {
         every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, 1_000.0)))
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 20_000.0, kaskoPayout = 100_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -906,7 +923,7 @@ class StatisticsViewModelTest {
     @Test
     fun `компенсация не попадает в стоимость за км`() = runTest(dispatcher) {
         every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, 1_000.0, mileage = 90_000)))
-        every { accidentDao.getAccidentsByPeriod(1, any(), any()) } returns
+        every { accidentDao.getAccidentsByCarId(1) } returns
             flowOf(listOf(accident(partIds = null, repairCost = 0.0, compensationPaid = 90_000.0)))
 
         val vm = viewModelWithAccidents()
@@ -916,6 +933,59 @@ class StatisticsViewModelTest {
         assertEquals(91_000.0, general.totalCost, 0.01)
         // Диапазон пробега по одной записи нулевой — важно, что компенсация не подняла числитель
         assertEquals(0.0, general.costPerKm, 0.0001)
+    }
+
+    // endregion
+
+    // region Владение и сравнение (1.5.0)
+
+    @Test
+    fun `вкладка «Владение» считает амортизацию по последней оценке`() = runTest(dispatcher) {
+        every { carDao.getCarById(1) } returns flowOf(car.copy(purchasePrice = 1_000_000.0))
+        every { valuationDao.getValuationsByCarId(1) } returns flowOf(
+            listOf(
+                CarValuation(id = 2, carId = 1, date = yesterday, marketMin = 800_000.0, marketMax = 950_000.0, ownEstimate = 900_000.0),
+                CarValuation(id = 1, carId = 1, date = yesterday - TimeUnit.DAYS.toMillis(100), marketMin = null, marketMax = null, ownEstimate = 950_000.0)
+            )
+        )
+        every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, 12_000.0)))
+
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        val ownership = vm.uiState.value.ownership!!
+        assertEquals(100_000.0, ownership.market!!.loss!!, 0.01)
+        assertEquals(listOf(1L, 2L), ownership.valueHistory.map { it.id })
+        assertEquals(12_000.0, ownership.upkeep!!.total, 0.01)
+        assertEquals(12_000.0, vm.uiState.value.repairsChart!!.points.last().amount, 0.01)
+        assertEquals(12_000.0, vm.uiState.value.comparison!!.years.sumOf { it.total }, 0.01)
+    }
+
+    @Test
+    fun `скрытый блок не считается, а вкладка без блоков пропадает`() = runTest(dispatcher) {
+        every { valuationDao.getValuationsByCarId(1) } returns flowOf(
+            listOf(CarValuation(id = 1, carId = 1, date = yesterday, marketMin = null, marketMax = null, ownEstimate = 1.0))
+        )
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.ownership!!.market != null)
+
+        settingsFlow.value = StatisticsSettings(
+            hiddenBlocks = setOf(StatisticsBlock.MARKET_VALUE, StatisticsBlock.PERIOD_COMPARISON, StatisticsBlock.SEASONALITY)
+        )
+        advanceUntilIdle()
+
+        assertEquals(null, vm.uiState.value.ownership!!.market)
+        assertEquals(false, StatisticsTab.COMPARISON in vm.uiState.value.settings.visibleTabs())
+    }
+
+    @Test
+    fun `переключатель блока сохраняется в настройках машины`() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setBlockVisible(StatisticsBlock.TOP_PARTS, false)
+        advanceUntilIdle()
+
+        coVerify { appPreferences.setStatisticsBlockVisible(1, StatisticsBlock.TOP_PARTS, false) }
     }
 
     // endregion

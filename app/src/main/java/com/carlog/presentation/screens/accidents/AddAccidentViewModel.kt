@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.accidents
 
+import com.carlog.data.local.DbTransaction
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -64,6 +65,8 @@ data class AddAccidentState(
 
     // Сохраняется при редактировании, чтобы не затирать исходное время создания записи
     val createdAt: Long = 0L,
+    // Пробег записи на момент загрузки: уменьшили — пробег машины пересчитывается
+    val originalMileage: Int? = null,
     // Запчасти, привязанные к записи на момент загрузки: удалённые из списка нужно
     // удалить и из модуля «Запчасти»
     val originalPartIds: List<Long> = emptyList(),
@@ -96,6 +99,7 @@ class AddAccidentViewModel @Inject constructor(
     private val partRepository: PartRepository,
     private val carRepository: CarRepository,
     private val dataChangeNotifier: DataChangeNotifier,
+    private val transaction: DbTransaction,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     
@@ -188,6 +192,7 @@ class AddAccidentViewModel @Inject constructor(
                         originalDocumentPath = accident.documentPath,
                         notes = accident.notes ?: "",
                         createdAt = accident.createdAt,
+                        originalMileage = accident.mileage,
                         isLoaded = true,
                         isLoading = false
                     )
@@ -448,67 +453,107 @@ class AddAccidentViewModel @Inject constructor(
                     currentState.totalRepairCost.toDecimalOrNull()
                 }
                 
-                // Создаем или обновляем запчасти.
-                // Уже сохранённые (с partId) обновляются, а не вставляются заново —
-                // иначе каждое редактирование плодило бы дубликаты в модуле «Запчасти»
-                val installedPartIds = if (currentState.usePartsForRepair && currentState.addedParts.isNotEmpty()) {
-                    currentState.addedParts.map { addedPart ->
-                        val existing = addedPart.partId?.let { partRepository.getPartById(it).firstOrNull() }
-                        if (existing != null) {
-                            partRepository.updatePart(
-                                existing.copy(
-                                    name = addedPart.name,
-                                    manufacturer = addedPart.manufacturer.ifBlank { null },
-                                    partNumber = addedPart.partNumber.ifBlank { null },
-                                    installDate = currentState.date,
-                                    installMileage = mileage,
-                                    price = addedPart.price,
-                                    quantity = addedPart.quantity,
-                                    photosPaths = addedPart.photosPaths.ifEmpty { null },
-                                    notes = addedPart.notes.ifBlank {
-                                        "Установлена после ДТП ${formatDate(currentState.date)}"
-                                    },
-                                    showInPartsList = addedPart.showInPartsList,
-                                    updatedAt = currentTime
+                // Запчасти и сама запись — одной транзакцией: сбой посередине оставлял
+                // запчасти без ДТП (и они считались отдельными покупками)
+                transaction.run {
+                    // Создаем или обновляем запчасти.
+                    // Уже сохранённые (с partId) обновляются, а не вставляются заново —
+                    // иначе каждое редактирование плодило бы дубликаты в модуле «Запчасти»
+                    val installedPartIds = if (currentState.usePartsForRepair && currentState.addedParts.isNotEmpty()) {
+                        currentState.addedParts.map { addedPart ->
+                            val existing = addedPart.partId?.let { partRepository.getPartById(it).firstOrNull() }
+                            if (existing != null) {
+                                partRepository.updatePart(
+                                    existing.copy(
+                                        name = addedPart.name,
+                                        manufacturer = addedPart.manufacturer.ifBlank { null },
+                                        partNumber = addedPart.partNumber.ifBlank { null },
+                                        installDate = currentState.date,
+                                        installMileage = mileage,
+                                        price = addedPart.price,
+                                        quantity = addedPart.quantity,
+                                        photosPaths = addedPart.photosPaths.ifEmpty { null },
+                                        notes = addedPart.notes.ifBlank {
+                                            "Установлена после ДТП ${formatDate(currentState.date)}"
+                                        },
+                                        showInPartsList = addedPart.showInPartsList,
+                                        updatedAt = currentTime
+                                    )
                                 )
-                            )
-                            existing.id
-                        } else {
-                            partRepository.insertPart(
-                                Part(
-                                    carId = currentState.carId,
-                                    name = addedPart.name,
-                                    manufacturer = addedPart.manufacturer.ifBlank { null },
-                                    partNumber = addedPart.partNumber.ifBlank { null },
-                                    installDate = currentState.date,
-                                    installMileage = mileage,
-                                    installationType = "ДТП",
-                                    price = addedPart.price,
-                                    quantity = addedPart.quantity,
-                                    servicePrice = null,
-                                    photosPaths = addedPart.photosPaths.ifEmpty { null },
-                                    notes = addedPart.notes.ifBlank {
-                                        "Установлена после ДТП ${formatDate(currentState.date)}"
-                                    },
-                                    // Мелочь вроде клипс и герметика можно не тащить в модуль
-                                    // «Запчасти»: стоимость и привязка к аварии сохраняются
-                                    showInPartsList = addedPart.showInPartsList,
-                                    createdAt = currentTime,
-                                    updatedAt = currentTime
+                                existing.id
+                            } else {
+                                partRepository.insertPart(
+                                    Part(
+                                        carId = currentState.carId,
+                                        name = addedPart.name,
+                                        manufacturer = addedPart.manufacturer.ifBlank { null },
+                                        partNumber = addedPart.partNumber.ifBlank { null },
+                                        installDate = currentState.date,
+                                        installMileage = mileage,
+                                        installationType = "ДТП",
+                                        price = addedPart.price,
+                                        quantity = addedPart.quantity,
+                                        servicePrice = null,
+                                        photosPaths = addedPart.photosPaths.ifEmpty { null },
+                                        notes = addedPart.notes.ifBlank {
+                                            "Установлена после ДТП ${formatDate(currentState.date)}"
+                                        },
+                                        // Мелочь вроде клипс и герметика можно не тащить в модуль
+                                        // «Запчасти»: стоимость и привязка к аварии сохраняются
+                                        showInPartsList = addedPart.showInPartsList,
+                                        createdAt = currentTime,
+                                        updatedAt = currentTime
+                                    )
                                 )
-                            )
+                            }
                         }
-                    }
-                } else null
+                    } else null
 
-                // Запчасти, убранные из списка (или весь список — при переходе на общую сумму),
-                // больше не относятся к ДТП и удаляются из модуля «Запчасти»
-                val keptPartIds = installedPartIds?.toSet() ?: emptySet()
-                currentState.originalPartIds.filterNot { keptPartIds.contains(it) }.forEach { partId ->
-                    partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
+                    // Запчасти, убранные из списка (или весь список — при переходе на общую сумму),
+                    // больше не относятся к ДТП и удаляются из модуля «Запчасти»
+                    val keptPartIds = installedPartIds?.toSet() ?: emptySet()
+                    currentState.originalPartIds.filterNot { keptPartIds.contains(it) }.forEach { partId ->
+                        partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
+                    }
+
+                    val accident = Accident(
+                        id = currentState.accidentId ?: 0,
+                        carId = currentState.carId,
+                        date = currentState.date,
+                        mileage = mileage,
+                        location = currentState.location.ifBlank { null },
+                        damageDescription = currentState.damageDescription,
+                        severity = currentState.severity,
+                        isUserAtFault = currentState.isUserAtFault,
+                        osagoPayout = if (currentState.hasOsagoPayout) currentState.osagoPayout.toDecimalOrNull() else null,
+                        kaskoPayout = if (currentState.hasKaskoPayout) currentState.kaskoPayout.toDecimalOrNull() else null,
+                        culpritPayout = if (currentState.hasCulpritPayout) currentState.culpritPayout.toDecimalOrNull() else null,
+                        // Не отмечено — null, а не ноль: «не указано» и «не платил» это разное,
+                        // и у старых записей поле обязано остаться пустым, пока его не заполнят
+                        compensationPaid = if (currentState.isUserAtFault && currentState.hasCompensationPaid) {
+                            currentState.compensationPaid.toDecimalOrNull()
+                        } else {
+                            null
+                        },
+                        installedPartIds = installedPartIds,
+                        repairCost = repairCost,
+                        photosPaths = currentState.photosPaths.ifEmpty { null },
+                        documentPath = currentState.documentPath,
+                        notes = currentState.notes.ifBlank { null },
+                        createdAt = if (currentState.accidentId != null) currentState.createdAt else currentTime,
+                        updatedAt = currentTime
+                    )
+                
+                    if (currentState.accidentId != null) {
+                        accidentRepository.updateAccident(accident)
+                    } else {
+                        accidentRepository.insertAccident(accident)
+                    }
+                
+                    carRepository.updateCarMileageAfterEdit(currentState.carId, currentState.originalMileage, mileage)
                 }
 
-                // Фото, на которые после сохранения никто не ссылается
+                // Фото, на которые после сохранения никто не ссылается (после фиксации записи)
                 FileHelper.deleteFiles(
                     orphanPhotosToDelete(
                         touchedPhotos = currentState.touchedPartPhotos,
@@ -521,42 +566,6 @@ class AddAccidentViewModel @Inject constructor(
                         )
                     )
                 )
-
-                val accident = Accident(
-                    id = currentState.accidentId ?: 0,
-                    carId = currentState.carId,
-                    date = currentState.date,
-                    mileage = mileage,
-                    location = currentState.location.ifBlank { null },
-                    damageDescription = currentState.damageDescription,
-                    severity = currentState.severity,
-                    isUserAtFault = currentState.isUserAtFault,
-                    osagoPayout = if (currentState.hasOsagoPayout) currentState.osagoPayout.toDecimalOrNull() else null,
-                    kaskoPayout = if (currentState.hasKaskoPayout) currentState.kaskoPayout.toDecimalOrNull() else null,
-                    culpritPayout = if (currentState.hasCulpritPayout) currentState.culpritPayout.toDecimalOrNull() else null,
-                    // Не отмечено — null, а не ноль: «не указано» и «не платил» это разное,
-                    // и у старых записей поле обязано остаться пустым, пока его не заполнят
-                    compensationPaid = if (currentState.isUserAtFault && currentState.hasCompensationPaid) {
-                        currentState.compensationPaid.toDecimalOrNull()
-                    } else {
-                        null
-                    },
-                    installedPartIds = installedPartIds,
-                    repairCost = repairCost,
-                    photosPaths = currentState.photosPaths.ifEmpty { null },
-                    documentPath = currentState.documentPath,
-                    notes = currentState.notes.ifBlank { null },
-                    createdAt = if (currentState.accidentId != null) currentState.createdAt else currentTime,
-                    updatedAt = currentTime
-                )
-                
-                if (currentState.accidentId != null) {
-                    accidentRepository.updateAccident(accident)
-                } else {
-                    accidentRepository.insertAccident(accident)
-                }
-                
-                carRepository.updateCarMileageIfNeeded(currentState.carId, mileage)
 
                 // PDF заменили — файл, на который ссылалась старая версия записи, больше не нужен
                 val originalDocument = currentState.originalDocumentPath

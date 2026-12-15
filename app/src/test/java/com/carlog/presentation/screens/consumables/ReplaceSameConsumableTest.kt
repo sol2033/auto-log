@@ -89,6 +89,7 @@ class ReplaceSameConsumableTest {
             isInstalledAtService = false,
             serviceCost = null,
             replacementDate = 1_000,
+            replacementMileage = 100_000,
             onReplaced = { replaced = true }
         )
         advanceUntilIdle()
@@ -111,5 +112,76 @@ class ReplaceSameConsumableTest {
                 it.id == 20L && !it.isActive && it.linkedMaintenanceId == 5L && it.replacementMileage == 100_000
             })
         }
+    }
+
+    private fun viewModel() = ConsumableDetailViewModel(
+        consumableRepository, carRepository, oilTopUpRepository, appPreferences, dataChangeNotifier,
+        SavedStateHandle(mapOf("consumableId" to 20L, "carId" to 1L))
+    )
+
+    /** Замену внесли задним числом: ТО было на 98 000 неделю назад, а у машины уже 100 000 */
+    @Test
+    fun `замена задним числом — введённые дата и пробег, а не текущие`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.replaceSameConsumable(
+            newCost = 900.0, isInstalledAtService = false, serviceCost = null,
+            replacementDate = 5_000, replacementMileage = 98_000, onReplaced = {}
+        )
+        advanceUntilIdle()
+
+        coVerify {
+            consumableRepository.updateConsumable(match { it.id == 20L && it.replacementMileage == 98_000 && it.replacementDate == 5_000L })
+        }
+        coVerify {
+            consumableRepository.insertConsumable(match { it.installationMileage == 98_000 && it.installationDate == 5_000L })
+        }
+    }
+
+    @Test
+    fun `двойное нажатие «Заменить» создаёт один новый расходник`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        repeat(2) {
+            vm.replaceSameConsumable(
+                newCost = 900.0, isInstalledAtService = false, serviceCost = null,
+                replacementDate = 1_000, replacementMileage = 100_000, onReplaced = {}
+            )
+        }
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { consumableRepository.insertConsumable(any()) }
+    }
+
+    @Test
+    fun `замена на другой — старый закрывается введёнными датой и пробегом`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        var opened: Pair<Long, Int>? = null
+        vm.replaceWithDifferentConsumable(replacementDate = 7_000, replacementMileage = 99_000) { date, mileage ->
+            opened = date to mileage
+        }
+        advanceUntilIdle()
+
+        coVerify {
+            consumableRepository.updateConsumable(match { !it.isActive && it.replacementMileage == 99_000 && it.replacementDate == 7_000L })
+        }
+        assertEquals("новый открывается с той же датой и пробегом", 7_000L to 99_000, opened)
+    }
+
+    @Test
+    fun `ошибка при доливе не роняет экран, а показывается сообщением`() = runTest(dispatcher) {
+        io.mockk.coEvery { oilTopUpRepository.insertTopUp(any()) } throws IllegalStateException("диск полон")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.saveTopUp(existing = null, date = 1_000, mileage = 100_000, volume = 0.5, cost = null)
+        advanceUntilIdle()
+
+        assertEquals("диск полон", vm.actionError.value)
+        assertTrue(vm.uiState.value is ConsumableDetailUiState.Success)
     }
 }

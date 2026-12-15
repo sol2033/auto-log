@@ -55,29 +55,43 @@ fun WhatsNewDialog(onDismiss: () -> Unit) {
             ) {
                 Text(
                     item(
-                        stringResource(R.string.whats_new_report_title),
-                        stringResource(R.string.whats_new_report_body)
+                        stringResource(R.string.whats_new_ownership_title),
+                        stringResource(R.string.whats_new_ownership_body)
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
                     item(
-                        stringResource(R.string.whats_new_quantity_title),
-                        stringResource(R.string.whats_new_quantity_body)
+                        stringResource(R.string.whats_new_market_title),
+                        stringResource(R.string.whats_new_market_body)
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
                     item(
-                        stringResource(R.string.whats_new_oil_unit_title),
-                        stringResource(R.string.whats_new_oil_unit_body)
+                        stringResource(R.string.whats_new_customize_title),
+                        stringResource(R.string.whats_new_customize_body)
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
                     item(
-                        stringResource(R.string.whats_new_accidents_title),
-                        stringResource(R.string.whats_new_accidents_body)
+                        stringResource(R.string.whats_new_reminders_title),
+                        stringResource(R.string.whats_new_reminders_body)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    item(
+                        stringResource(R.string.whats_new_restore_title),
+                        stringResource(R.string.whats_new_restore_body)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    item(
+                        stringResource(R.string.whats_new_fixes_title),
+                        stringResource(R.string.whats_new_fixes_body)
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )

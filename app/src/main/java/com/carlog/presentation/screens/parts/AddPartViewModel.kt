@@ -329,7 +329,9 @@ class AddPartViewModel @Inject constructor(
                 }
                 
                 // Обновляем пробег автомобиля до максимального
-                carRepository.updateCarMileageIfNeeded(currentState.carId, installMileage)
+                carRepository.updateCarMileageAfterEdit(
+                    currentState.carId, currentState.originalPart?.installMileage, installMileage
+                )
 
                 // Уведомляем об изменении данных для авто-бэкапа
                 dataChangeNotifier.notifyDataChanged()

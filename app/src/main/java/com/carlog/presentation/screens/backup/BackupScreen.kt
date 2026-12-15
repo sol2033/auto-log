@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -54,6 +55,12 @@ fun BackupScreen(
     
     var isExporting by remember { mutableStateOf(false) }
     var isImporting by remember { mutableStateOf(false) }
+
+    // Точка отката появляется после восстановления — и после перезапуска её видно здесь
+    var rollbackPointTime by remember { mutableStateOf<Long?>(null) }
+    var showRollbackDialog by remember { mutableStateOf(false) }
+    var isRollingBack by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { rollbackPointTime = viewModel.rollbackPointTime() }
     
     // Лончер для экспорта
     val exportLauncher = rememberLauncherForActivityResult(
@@ -67,13 +74,13 @@ fun BackupScreen(
                     if (outputStream != null) {
                         val result = viewModel.exportDatabase(outputStream)
                         if (result.isSuccess) {
-                            Toast.makeText(context, "Данные успешно экспортированы", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, context.getString(R.string.export_success), Toast.LENGTH_LONG).show()
                         } else {
-                            Toast.makeText(context, "Ошибка экспорта: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, restoreErrorMessage(context, result.exceptionOrNull(), R.string.export_failed), Toast.LENGTH_LONG).show()
                         }
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.generic_error, e.message ?: ""), Toast.LENGTH_LONG).show()
                 } finally {
                     isExporting = false
                 }
@@ -95,9 +102,9 @@ fun BackupScreen(
                         if (result.isSuccess) {
                             val photosRestored = result.getOrNull() ?: 0
                             val message = if (photosRestored > 0) {
-                                "Данные успешно импортированы! Восстановлено фотографий: $photosRestored. Перезапуск..."
+                                context.getString(R.string.import_success_photos, photosRestored)
                             } else {
-                                "Данные успешно импортированы! Перезапуск..."
+                                context.getString(R.string.import_success)
                             }
                             Toast.makeText(
                                 context,
@@ -107,11 +114,11 @@ fun BackupScreen(
                             // Полный перезапуск процесса — БД была подменена под работающим приложением
                             AppRestart.restart(context)
                         } else {
-                            Toast.makeText(context, "Ошибка импорта: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, restoreErrorMessage(context, result.exceptionOrNull(), R.string.import_failed), Toast.LENGTH_LONG).show()
                         }
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.generic_error, e.message ?: ""), Toast.LENGTH_LONG).show()
                 } finally {
                     isImporting = false
                 }
@@ -122,10 +129,10 @@ fun BackupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Резервные сохранения") },
+                title = { Text(stringResource(R.string.backup_screen_title)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -211,6 +218,59 @@ fun BackupScreen(
                         .padding(horizontal = 16.dp)
                 )
             }
+
+            rollbackPointTime?.let { time ->
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.rollback_title)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.rollback_subtitle, formatRollbackTime(time)))
+                    },
+                    leadingContent = { Icon(Icons.Default.Restore, contentDescription = null) },
+                    modifier = Modifier.clickable(enabled = !isRollingBack) { showRollbackDialog = true }
+                )
+            }
         }
     }
+
+    val pendingRollback = rollbackPointTime
+    if (showRollbackDialog && pendingRollback != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isRollingBack) showRollbackDialog = false },
+            title = { Text(stringResource(R.string.rollback_confirm_title)) },
+            text = { Text(stringResource(R.string.rollback_confirm_text, formatRollbackTime(pendingRollback))) },
+            confirmButton = {
+                TextButton(
+                    enabled = !isRollingBack,
+                    onClick = {
+                        isRollingBack = true
+                        scope.launch {
+                            val result = viewModel.rollbackRestore()
+                            if (result.isSuccess) {
+                                Toast.makeText(context, context.getString(R.string.rollback_done), Toast.LENGTH_SHORT).show()
+                                // База подменена под работающим приложением — только новый процесс
+                                AppRestart.restart(context)
+                            } else {
+                                isRollingBack = false
+                                showRollbackDialog = false
+                                Toast.makeText(
+                                    context,
+                                    restoreErrorMessage(context, result.exceptionOrNull(), R.string.rollback_failed),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.rollback_confirm_button)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !isRollingBack, onClick = { showRollbackDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }
+
+private fun formatRollbackTime(time: Long): String =
+    java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(time))

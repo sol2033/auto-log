@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -656,6 +657,68 @@ class MigrationTest {
         db.query("SELECT quantity FROM parts WHERE id = 2").use {
             it.moveToFirst()
             assertEquals(1, it.getInt(0))
+        }
+    }
+
+    /**
+     * 29 → 30: цена покупки машины (1.5.0). У существующих машин её нет — NULL, а не 0:
+     * ноль статистика приняла бы за цену и делила бы на него расходы.
+     */
+    @Test
+    fun migrate29To30_ценаПокупкиПустаяУСтарыхМашин() {
+        helper.createDatabase(testDb, 29).apply {
+            insertCar(this, 1)
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 30, true, MIGRATION_29_30)
+
+        db.query("SELECT purchasePrice, brand, currentMileage FROM cars WHERE id = 1").use {
+            it.moveToFirst()
+            assertTrue("цена у старой машины не выдумана", it.isNull(0))
+            assertEquals("Lada", it.getString(1))
+            assertEquals(100_000, it.getInt(2))
+        }
+
+        db.execSQL("UPDATE cars SET purchasePrice = 1250000.5 WHERE id = 1")
+        db.query("SELECT purchasePrice FROM cars WHERE id = 1").use {
+            it.moveToFirst()
+            assertEquals(1_250_000.5, it.getDouble(0), 0.001)
+        }
+    }
+
+    /**
+     * 30 → 31 (1.5.0): история оценок рыночной стоимости. Диапазон рынка необязателен,
+     * а удаление машины уносит её оценки (FK CASCADE).
+     */
+    @Test
+    fun migrate30To31_оценкиСтоимостиХранятсяИУдаляютсяСМашиной() {
+        helper.createDatabase(testDb, 30).apply {
+            insertCar(this, 1)
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(testDb, 31, true, MIGRATION_30_31)
+        db.execSQL("PRAGMA foreign_keys = ON")
+
+        db.execSQL(
+            "INSERT INTO car_valuations (carId, date, marketMin, marketMax, ownEstimate, notes, createdAt, updatedAt) " +
+                "VALUES (1, 1000, NULL, NULL, 900000.0, NULL, 1, 1)"
+        )
+        db.execSQL(
+            "INSERT INTO car_valuations (carId, date, marketMin, marketMax, ownEstimate, notes, createdAt, updatedAt) " +
+                "VALUES (1, 2000, 800000.0, 950000.0, 880000.0, 'авито', 2, 2)"
+        )
+        db.query("SELECT COUNT(*), SUM(marketMin IS NULL) FROM car_valuations WHERE carId = 1").use {
+            it.moveToFirst()
+            assertEquals(2, it.getInt(0))
+            assertEquals("диапазон рынка необязателен", 1, it.getInt(1))
+        }
+
+        db.execSQL("DELETE FROM cars WHERE id = 1")
+        db.query("SELECT COUNT(*) FROM car_valuations").use {
+            it.moveToFirst()
+            assertEquals("оценки удалены вместе с машиной", 0, it.getInt(0))
         }
     }
 }

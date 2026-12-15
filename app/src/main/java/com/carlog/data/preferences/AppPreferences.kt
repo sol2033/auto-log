@@ -6,8 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.carlog.domain.model.OilVolumeUnit
+import com.carlog.domain.model.RepairsAccumulation
+import com.carlog.domain.model.RepairsChartUnit
+import com.carlog.domain.model.RepairsScope
+import com.carlog.domain.model.StatisticsBlock
+import com.carlog.domain.model.StatisticsSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -39,6 +45,38 @@ class AppPreferences @Inject constructor(
         private val WHATS_NEW_SHOWN_FOR_KEY = stringPreferencesKey("whats_new_shown_for")
         private val OIL_CONSUMPTION_ENABLED_KEY = booleanPreferencesKey("oil_consumption_enabled")
         private val OIL_VOLUME_UNIT_KEY = stringPreferencesKey("oil_volume_unit")
+        private val REMINDERS_ENABLED_KEY = booleanPreferencesKey("reminders_enabled")
+        private val NOTIFICATION_PERMISSION_ASKED_KEY = booleanPreferencesKey("notification_permission_asked")
+    }
+
+    // === Напоминания (1.5.0) ===
+
+    /**
+     * Push-напоминания о сроках: документы, расходники с интервалом в днях, скидка на штраф.
+     * По умолчанию включены — выключаются в настройках. Только по датам, см. [com.carlog.domain.model.ReminderRules].
+     */
+    val remindersEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[REMINDERS_ENABLED_KEY] ?: true
+    }
+
+    suspend fun setRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[REMINDERS_ENABLED_KEY] = enabled
+        }
+    }
+
+    /**
+     * Спрашивали ли разрешение на уведомления (Android 13+) при запуске. Спрашиваем один раз:
+     * отказ уважаем, а включить уведомления снова можно переключателем в настройках.
+     */
+    val notificationPermissionAsked: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[NOTIFICATION_PERMISSION_ASKED_KEY] ?: false
+    }
+
+    suspend fun setNotificationPermissionAsked() {
+        dataStore.edit { preferences ->
+            preferences[NOTIFICATION_PERMISSION_ASKED_KEY] = true
+        }
     }
 
     // === Учёт расхода масла ===
@@ -71,6 +109,54 @@ class AppPreferences @Inject constructor(
             preferences[OIL_VOLUME_UNIT_KEY] = unit.name
         }
     }
+
+    // === Статистика: что показывать (1.5.0) ===
+
+    /**
+     * Настройки экрана статистики **одной машины**: скрытые блоки и вид графика ремонтов
+     * нарастающим итогом. Ключи с `carId`: машины записываются с AUTOINCREMENT, и при обычной
+     * работе id удалённой машины никому не достанется. Исключение — восстановление старого
+     * бэкапа: он возвращает и счётчик id, и новая машина может получить id машины, которой в
+     * копии не было, вместе с её настройками. Это только вид экрана (какие блоки скрыты),
+     * данные не затрагиваются, поэтому ключи не чистим.
+     */
+    fun statisticsSettings(carId: Long): Flow<StatisticsSettings> = dataStore.data.map { preferences ->
+        StatisticsSettings(
+            hiddenBlocks = StatisticsBlock.fromStored(preferences[statsHiddenKey(carId)] ?: emptySet()),
+            repairsUnit = enumOrDefault(preferences[statsRepairsUnitKey(carId)], RepairsChartUnit.MONEY),
+            repairsAccumulation = enumOrDefault(
+                preferences[statsRepairsAccumulationKey(carId)], RepairsAccumulation.SINCE_PURCHASE
+            ),
+            repairsScope = enumOrDefault(preferences[statsRepairsScopeKey(carId)], RepairsScope.REPAIRS)
+        )
+    }
+
+    suspend fun setStatisticsBlockVisible(carId: Long, block: StatisticsBlock, visible: Boolean) {
+        dataStore.edit { preferences ->
+            val hidden = preferences[statsHiddenKey(carId)] ?: emptySet()
+            preferences[statsHiddenKey(carId)] = if (visible) hidden - block.name else hidden + block.name
+        }
+    }
+
+    suspend fun setRepairsChartUnit(carId: Long, unit: RepairsChartUnit) {
+        dataStore.edit { it[statsRepairsUnitKey(carId)] = unit.name }
+    }
+
+    suspend fun setRepairsAccumulation(carId: Long, accumulation: RepairsAccumulation) {
+        dataStore.edit { it[statsRepairsAccumulationKey(carId)] = accumulation.name }
+    }
+
+    suspend fun setRepairsScope(carId: Long, scope: RepairsScope) {
+        dataStore.edit { it[statsRepairsScopeKey(carId)] = scope.name }
+    }
+
+    private fun statsHiddenKey(carId: Long) = stringSetPreferencesKey("stats_hidden_blocks_$carId")
+    private fun statsRepairsUnitKey(carId: Long) = stringPreferencesKey("stats_repairs_unit_$carId")
+    private fun statsRepairsAccumulationKey(carId: Long) = stringPreferencesKey("stats_repairs_accumulation_$carId")
+    private fun statsRepairsScopeKey(carId: Long) = stringPreferencesKey("stats_repairs_scope_$carId")
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(stored: String?, default: T): T =
+        enumValues<T>().firstOrNull { it.name == stored } ?: default
 
     // === Окно «Что нового» ===
 

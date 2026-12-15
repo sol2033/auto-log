@@ -1,6 +1,13 @@
 package com.carlog
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.carlog.data.reminders.ReminderScheduler
+import kotlinx.coroutines.flow.first
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
@@ -50,6 +57,21 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var backupScheduler: BackupScheduler
 
+    @Inject
+    lateinit var reminderScheduler: ReminderScheduler
+
+    // Ответ не нужен: отказ уважаем, включить уведомления можно из настроек
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private suspend fun shouldAskNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED &&
+            // На самом первом запуске человек ещё выбирает язык — спросим в следующий раз
+            !appPreferences.isFirstLaunch.first() &&
+            !appPreferences.notificationPermissionAsked.first()
+
     override fun attachBaseContext(newBase: Context) {
         val sharedPrefs = newBase.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
         val languageCode = sharedPrefs.getString("language", "ru") ?: "ru"
@@ -72,6 +94,17 @@ class MainActivity : ComponentActivity() {
         // Догоняющий бэкап: фоновая задача могла не доехать (прошивки с агрессивным
         // энергосбережением морозят фон). Пока приложение открыто, помешать этому нельзя.
         backupScheduler.triggerCatchUpBackupIfNeeded()
+
+        // Напоминания о сроках: ежедневная проверка (по умолчанию включена) и один вопрос
+        // о разрешении на уведомления — на Android 13+ без него push не показываются
+        lifecycleScope.launch {
+            val remindersEnabled = appPreferences.remindersEnabled.first()
+            reminderScheduler.apply(remindersEnabled)
+            if (remindersEnabled && shouldAskNotificationPermission()) {
+                appPreferences.setNotificationPermissionAsked()
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
 
         // Обрабатываем OAuth-редирект при первом запуске через deep link
         handleOAuthIntent(intent)

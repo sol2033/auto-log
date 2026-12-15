@@ -44,16 +44,15 @@ fun CloudBackupSection(
     var showAutoBackupDialog by remember { mutableStateOf(false) }
     var showLogDialog by remember { mutableStateOf(false) }
 
-    SettingsSection(title = "☁️ Облачное резервное копирование")
+    SettingsSection(title = stringResource(R.string.cloud_backup_title))
 
     if (!cloudBackupState.isConnected) {
         // Яндекс.Диск не подключён
         ListItem(
-            headlineContent = { Text("Яндекс.Диск не подключён") },
+            headlineContent = { Text(stringResource(R.string.cloud_not_connected)) },
             supportingContent = {
                 Text(
-                    "Подключите Яндекс.Диск для автоматического сохранения " +
-                    "данных и фотографий в облако",
+                    stringResource(R.string.cloud_not_connected_hint),
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -74,12 +73,11 @@ fun CloudBackupSection(
         ) {
             Icon(Icons.Default.Cloud, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Подключить Яндекс.Диск")
+            Text(stringResource(R.string.cloud_connect))
         }
 
         Text(
-            text = "Откроется браузер — войдите в аккаунт Яндекса и нажмите «Разрешить». " +
-                   "После этого вернитесь в приложение.",
+            text = stringResource(R.string.cloud_connect_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -88,22 +86,22 @@ fun CloudBackupSection(
         // Яндекс.Диск подключён
         ListItem(
             headlineContent = {
-                Text("Яндекс.Диск подключён", fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.cloud_connected), fontWeight = FontWeight.Medium)
             },
             supportingContent = {
                 Column {
                     Text(
                         if (cloudBackupState.lastBackupTimestamp > 0) {
-                            "Последнее сохранение: ${formatTimestamp(cloudBackupState.lastBackupTimestamp)}"
+                            stringResource(R.string.cloud_last_backup, formatTimestamp(cloudBackupState.lastBackupTimestamp))
                         } else {
-                            "Резервных копий пока нет"
+                            stringResource(R.string.cloud_no_backups_yet)
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
                     if (cloudBackupState.hasPendingBackup) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "⏳ Ожидание интернета для сохранения...",
+                            stringResource(R.string.cloud_waiting_network),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary
                         )
@@ -141,10 +139,10 @@ fun CloudBackupSection(
 
         // Автоматическое резервное копирование
         ListItem(
-            headlineContent = { Text("Автоматическое сохранение") },
+            headlineContent = { Text(stringResource(R.string.cloud_auto_backup)) },
             supportingContent = {
                 Text(
-                    "Через 5 минут после изменения данных",
+                    stringResource(R.string.cloud_auto_backup_subtitle),
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -165,10 +163,10 @@ fun CloudBackupSection(
 
         // Автоудаление старых копий
         ListItem(
-            headlineContent = { Text("Автоудаление старых копий") },
+            headlineContent = { Text(stringResource(R.string.cloud_auto_delete)) },
             supportingContent = {
                 Text(
-                    "Хранить 3 последние копии",
+                    stringResource(R.string.cloud_auto_delete_subtitle),
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -217,7 +215,7 @@ fun CloudBackupSection(
             ) {
                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Создать копию")
+                Text(stringResource(R.string.cloud_create_backup))
             }
 
             OutlinedButton(
@@ -227,7 +225,7 @@ fun CloudBackupSection(
             ) {
                 Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Восстановить", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.cloud_restore), style = MaterialTheme.typography.labelSmall)
             }
         }
 
@@ -261,7 +259,7 @@ fun CloudBackupSection(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
-            Text("Отключить Яндекс.Диск")
+            Text(stringResource(R.string.cloud_disconnect))
         }
     }
 
@@ -287,14 +285,13 @@ fun CloudBackupSection(
         AlertDialog(
             onDismissRequest = { showAutoBackupDialog = false },
             icon = { Icon(Icons.Default.CloudUpload, contentDescription = null) },
-            title = { Text("Автоматическое сохранение") },
+            title = { Text(stringResource(R.string.cloud_auto_backup)) },
             text = {
                 Column {
-                    Text("Включить автоматическое резервное копирование?")
+                    Text(stringResource(R.string.cloud_auto_backup_question))
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Резервная копия будет создаваться через 5 минут после " +
-                        "каждого изменения данных при наличии интернета.",
+                        stringResource(R.string.cloud_auto_backup_explain),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -303,14 +300,14 @@ fun CloudBackupSection(
                 TextButton(onClick = {
                     onAutoBackupToggle(true)
                     showAutoBackupDialog = false
-                    Toast.makeText(context, "Автоматическое сохранение включено", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.cloud_auto_backup_enabled), Toast.LENGTH_SHORT).show()
                 }) {
-                    Text("Включить")
+                    Text(stringResource(R.string.cloud_enable))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAutoBackupDialog = false }) {
-                    Text("Пока нет")
+                    Text(stringResource(R.string.cloud_not_now))
                 }
             }
         )
@@ -327,11 +324,10 @@ fun CloudBackupSection(
                     tint = MaterialTheme.colorScheme.error
                 )
             },
-            title = { Text("Отключить Яндекс.Диск?") },
+            title = { Text(stringResource(R.string.cloud_disconnect_question)) },
             text = {
                 Text(
-                    "Автоматическое сохранение будет отключено. " +
-                    "Существующие резервные копии на Яндекс.Диске сохранятся."
+                    stringResource(R.string.cloud_disconnect_explain)
                 )
             },
             confirmButton = {
@@ -339,18 +335,18 @@ fun CloudBackupSection(
                     onClick = {
                         onDisconnect()
                         showDisconnectDialog = false
-                        Toast.makeText(context, "Яндекс.Диск отключён", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.cloud_disconnected), Toast.LENGTH_SHORT).show()
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Отключить")
+                    Text(stringResource(R.string.cloud_disconnect_button))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDisconnectDialog = false }) {
-                    Text("Отмена")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )

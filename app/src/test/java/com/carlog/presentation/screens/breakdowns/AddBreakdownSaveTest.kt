@@ -109,6 +109,7 @@ class AddBreakdownSaveTest {
         breakdownRepository, carRepository, partRepository, consumableRepository,
         consumablePreferences, appPreferences, mockk<DataChangeNotifier>(relaxed = true),
         nameSuggestionRepository,
+        com.carlog.data.repository.ImmediateTransaction,
         SavedStateHandle(buildMap {
             put("carId", 1L)
             breakdownId?.let { put("breakdownId", it) }

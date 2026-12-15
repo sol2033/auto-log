@@ -104,7 +104,11 @@ data class ReportOptions(
  * «Всё время» и диапазон пробега берут даты с 2000 года (как «Всё время» на экране,
  * точки графика при этом начинаются с первой записи). Пробег — фильтром поверх дат.
  */
-fun ReportRange.toStatisticsQuery(today: LocalDate, includeAccidents: Boolean): StatisticsQuery {
+fun ReportRange.toStatisticsQuery(
+    today: LocalDate,
+    includeAccidents: Boolean,
+    locale: java.util.Locale = java.util.Locale("ru")
+): StatisticsQuery {
     val (from, to) = when (this) {
         is ReportRange.Dates -> from to to
         else -> ALL_TIME_START to today
@@ -122,7 +126,8 @@ fun ReportRange.toStatisticsQuery(today: LocalDate, includeAccidents: Boolean): 
         endDate = DateUtils.endOfDayMillis(to),
         grouping = grouping,
         mileageFilter = mileageFilter,
-        excludeAccidents = !includeAccidents
+        excludeAccidents = !includeAccidents,
+        locale = locale
     )
 }
 

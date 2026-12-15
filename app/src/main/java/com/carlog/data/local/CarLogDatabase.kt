@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import com.carlog.data.local.dao.AccidentDao
 import com.carlog.data.local.dao.BreakdownDao
 import com.carlog.data.local.dao.CarDao
+import com.carlog.data.local.dao.CarValuationDao
 import com.carlog.data.local.dao.CarDocumentDao
 import com.carlog.data.local.dao.ConsumableDao
 import com.carlog.data.local.dao.ExpenseDao
@@ -26,6 +27,7 @@ import com.carlog.domain.model.OilTopUp
 import com.carlog.domain.model.Part
 import com.carlog.domain.model.Refueling
 import com.carlog.domain.model.TollPayment
+import com.carlog.domain.model.CarValuation
 
 @Database(
     entities = [
@@ -39,9 +41,10 @@ import com.carlog.domain.model.TollPayment
         CarDocument::class,
         Fine::class,
         OilTopUp::class,
-        TollPayment::class
+        TollPayment::class,
+        CarValuation::class
     ],
-    version = 29,
+    version = 31,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -57,6 +60,7 @@ abstract class CarLogDatabase : RoomDatabase() {
     abstract fun fineDao(): FineDao
     abstract fun oilTopUpDao(): OilTopUpDao
     abstract fun tollPaymentDao(): TollPaymentDao
+    abstract fun carValuationDao(): CarValuationDao
     abstract fun nameSuggestionDao(): NameSuggestionDao
     
     companion object {

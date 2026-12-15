@@ -642,3 +642,40 @@ val MIGRATION_28_29 = object : Migration(28, 29) {
         db.execSQL("ALTER TABLE consumables ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1")
     }
 }
+
+/**
+ * Цена покупки автомобиля (1.5.0): `cars.purchasePrice`, ₽.
+ *
+ * Необязательная: у существующих машин её нет (NULL), и статистика не выдумывает её,
+ * а просто не показывает доли расходов от стоимости машины.
+ */
+val MIGRATION_29_30 = object : Migration(29, 30) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cars ADD COLUMN purchasePrice REAL")
+    }
+}
+
+/**
+ * Оценки рыночной стоимости машины (1.5.0): таблица `car_valuations`.
+ *
+ * Новая таблица без данных — у существующих машин оценок просто нет. Отдельной миграцией,
+ * а не в 29→30: сборка с версией 30 уже могла попасть на устройство.
+ */
+val MIGRATION_30_31 = object : Migration(30, 31) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `car_valuations` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`carId` INTEGER NOT NULL, " +
+                "`date` INTEGER NOT NULL, " +
+                "`marketMin` REAL, " +
+                "`marketMax` REAL, " +
+                "`ownEstimate` REAL NOT NULL, " +
+                "`notes` TEXT, " +
+                "`createdAt` INTEGER NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`carId`) REFERENCES `cars`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_car_valuations_carId` ON `car_valuations` (`carId`)")
+    }
+}

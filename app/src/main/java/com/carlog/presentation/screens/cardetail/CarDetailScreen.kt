@@ -1,6 +1,7 @@
 package com.carlog.presentation.screens.cardetail
 
 import com.carlog.util.toMileageOrNull
+import com.carlog.util.formatCurrency
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -49,6 +50,8 @@ fun CarDetailScreen(
     val showUpdateMileageDialog by viewModel.showUpdateMileageDialog.collectAsState()
     val showMileageInputDialog by viewModel.showMileageInputDialog.collectAsState()
     val lowerMileageConfirmation by viewModel.lowerMileageConfirmation.collectAsState()
+    val valuations by viewModel.valuations.collectAsState()
+    val valuationForm by viewModel.valuationForm.collectAsState()
 
     LaunchedEffect(carId) {
         viewModel.loadCar(carId)
@@ -105,6 +108,14 @@ fun CarDetailScreen(
                     onNavigateToDocuments = onNavigateToDocuments,
                     onNavigateToFines = onNavigateToFines,
                     onUpdateMileageClick = { viewModel.showUpdateMileageDialog() },
+                    marketValue = {
+                        MarketValueSection(
+                            valuations = valuations,
+                            onAdd = viewModel::openNewValuation,
+                            onEdit = viewModel::editValuation,
+                            onDelete = viewModel::deleteValuation
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues)
@@ -125,6 +136,15 @@ fun CarDetailScreen(
                 }
             }
         }
+    }
+
+    valuationForm?.let { form ->
+        ValuationFormDialog(
+            state = form,
+            onChange = viewModel::updateValuationForm,
+            onSave = { viewModel.saveValuation(carId) },
+            onDismiss = viewModel::dismissValuationForm
+        )
     }
 
     // Delete confirmation dialog
@@ -279,6 +299,8 @@ fun CarDetailContent(
     onNavigateToDocuments: ((Long) -> Unit)? = null,
     onNavigateToFines: ((Long) -> Unit)? = null,
     onUpdateMileageClick: () -> Unit = {},
+    // Рыночная стоимость (1.5.0) — после основной информации
+    marketValue: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -348,8 +370,13 @@ fun CarDetailContent(
                 car.color?.let { InfoRow(label = stringResource(R.string.color), value = it) }
                 car.licensePlate?.let { InfoRow(label = stringResource(R.string.license_plate), value = it) }
                 car.vin?.let { InfoRow(label = stringResource(R.string.vin), value = it) }
+                car.purchasePrice?.let {
+                    InfoRow(label = stringResource(R.string.car_purchase_price), value = formatCurrency(it))
+                }
             }
         }
+
+        marketValue()
 
         // Technical Specifications
         if (car.engineModel != null || car.engineVolume != null || 

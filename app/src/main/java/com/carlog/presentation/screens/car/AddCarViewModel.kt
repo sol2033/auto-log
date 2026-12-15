@@ -7,6 +7,7 @@ import com.carlog.data.backup.DataChangeNotifier
 import com.carlog.data.preferences.AppPreferences
 import com.carlog.data.repository.CarRepository
 import com.carlog.domain.model.Car
+import com.carlog.presentation.screens.cardetail.LowerMileageConfirmation
 import com.carlog.domain.model.CarFormRules
 import com.carlog.domain.model.OilConsumptionCalculator
 import com.carlog.presentation.components.orphanPhotosToDelete
@@ -15,6 +16,7 @@ import com.carlog.util.FileHelper
 import com.carlog.domain.model.BreakdownFormRules
 import com.carlog.util.toDecimalOrNull
 import com.carlog.util.toMileageOrNull
+import com.carlog.util.toMoneyInput
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +54,8 @@ data class AddCarState(
     val purchaseMileage: String = "",
     val purchaseDate: String = "",
     val purchaseDateMillis: Long? = null,
+    // Цена покупки, ₽ — необязательная, нужна для «расходы в % от стоимости машины»
+    val purchasePrice: String = "",
     val photosPaths: List<String> = emptyList(),
     val mainPhotoPath: String? = null,
     val notes: String = "",
@@ -70,6 +74,7 @@ data class AddCarState(
     val mileageError: String? = null,
     val purchaseDateError: String? = null,
     val purchaseMileageError: String? = null,
+    val purchasePriceError: String? = null,
     val tankVolumeError: String? = null,
     val gasTankVolumeError: String? = null,
     val oilDipstickVolumeError: String? = null,
@@ -78,6 +83,12 @@ data class AddCarState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
+    /**
+     * Пробег в карточке уменьшили — ждём подтверждения, как в ручном обновлении пробега
+     * на экране машины (§3.2). Раньше форма сохраняла меньшее значение молча, и при следующем
+     * запуске синхронизация возвращала прежний максимум по записям.
+     */
+    val lowerMileageConfirmation: LowerMileageConfirmation? = null,
     val error: String? = null
 )
 
@@ -146,6 +157,7 @@ class AddCarViewModel @Inject constructor(
                                 )
                             } ?: "",
                             purchaseDateMillis = car.purchaseDate,
+                            purchasePrice = car.purchasePrice?.toMoneyInput() ?: "",
                             photosPaths = car.photosPaths ?: emptyList(),
                             mainPhotoPath = car.mainPhotoPath,
                             touchedPhotos = (car.photosPaths ?: emptyList()).toSet(),
@@ -264,6 +276,10 @@ class AddCarViewModel @Inject constructor(
         _state.value = _state.value.copy(purchaseMileage = mileage)
     }
     
+    fun updatePurchasePrice(price: String) {
+        _state.value = _state.value.copy(purchasePrice = price, purchasePriceError = null)
+    }
+
     fun updatePurchaseDate(dateMillis: Long?) {
         val dateString = dateMillis?.let {
             val calendar = java.util.Calendar.getInstance()
@@ -315,8 +331,22 @@ class AddCarViewModel @Inject constructor(
         _state.value = _state.value.copy(notes = notes)
     }
     
-    fun saveCar() {
+    /** Уменьшение пробега подтверждено: записи с большим пробегом прижимаются к новому */
+    fun confirmLowerMileage() {
+        if (_state.value.lowerMileageConfirmation == null) return
+        saveCar(lowerMileageConfirmed = true)
+    }
+
+    fun dismissLowerMileageConfirmation() {
+        _state.value = _state.value.copy(lowerMileageConfirmation = null)
+    }
+
+    fun saveCar(lowerMileageConfirmed: Boolean = false) {
         val currentState = _state.value
+
+        // Второе нажатие до того, как кнопка погасла (или пока экран закрывается), запускало
+        // второе сохранение — у новой машины появлялся дубликат (1.5.0)
+        if (currentState.isSaving || currentState.isSaved) return
         
         // Validation
         val brandError = if (currentState.brand.isBlank()) "Обязательное поле" else null
@@ -327,6 +357,7 @@ class AddCarViewModel @Inject constructor(
         // Пробег покупки уходил в toIntOrNull и при нечисловом значении молча становился
         // null — а без него статистика не может считать средний пробег в день
         val purchaseMileageError = BreakdownFormRules.mileageError(currentState.purchaseMileage)
+            ?: CarFormRules.purchaseMileageError(currentState.purchaseMileage, currentState.currentMileage)
         // Объём обязателен только для новой машины: у заведённых до 1.4.0 его нет,
         // и статистика сама попросит его указать
         val isNewCar = currentState.carId == null
@@ -339,10 +370,11 @@ class AddCarViewModel @Inject constructor(
         // Объём двигателя разбирался через toDoubleOrNull: «1,6» с русской раскладки молча
         // сохранялся как «не указан», а при правке машины стирал уже записанный объём
         val engineVolumeError = CarFormRules.volumeError(currentState.engineVolume, required = false)
+        val purchasePriceError = CarFormRules.purchasePriceError(currentState.purchasePrice)
 
         if (brandError != null || modelError != null || fuelTypeError != null || mileageError != null || purchaseDateError != null || purchaseMileageError != null ||
             tankVolumeError != null || gasTankVolumeError != null || oilDipstickVolumeError != null ||
-            engineVolumeError != null) {
+            engineVolumeError != null || purchasePriceError != null) {
             _state.value = currentState.copy(
                 brandError = brandError,
                 modelError = modelError,
@@ -353,7 +385,8 @@ class AddCarViewModel @Inject constructor(
                 tankVolumeError = tankVolumeError,
                 gasTankVolumeError = gasTankVolumeError,
                 oilDipstickVolumeError = oilDipstickVolumeError,
-                engineVolumeError = engineVolumeError
+                engineVolumeError = engineVolumeError,
+                purchasePriceError = purchasePriceError
             )
             return
         }
@@ -361,9 +394,34 @@ class AddCarViewModel @Inject constructor(
         // Запись ещё не догрузилась — сохранять нельзя (правило 1)
         if (currentState.carId != null && currentState.original == null) return
 
+        val newMileage = currentState.currentMileage.toMileageOrNull() ?: 0
+        val originalCar = currentState.original
+        val lowersMileage = originalCar != null && newMileage < originalCar.currentMileage
+        if (lowersMileage && !lowerMileageConfirmed) {
+            _state.value = currentState.copy(isSaving = true, error = null)
+            viewModelScope.launch {
+                try {
+                    _state.value = _state.value.copy(
+                        isSaving = false,
+                        lowerMileageConfirmation = LowerMileageConfirmation(
+                            carId = originalCar!!.id,
+                            newMileage = newMileage,
+                            currentMileage = originalCar.currentMileage,
+                            maxRecordedMileage = carRepository.getMaxRecordedMileage(originalCar.id),
+                            affectedRecordsCount = carRepository.getRecordsCountAboveMileage(originalCar.id, newMileage)
+                        )
+                    )
+                } catch (e: Exception) {
+                    _state.value = _state.value.copy(isSaving = false, error = e.message)
+                }
+            }
+            return
+        }
+
+        // Флаг ставится до запуска корутины: внутри неё он появлялся бы с задержкой диспетчера
+        _state.value = currentState.copy(isSaving = true, error = null, lowerMileageConfirmation = null)
         viewModelScope.launch {
             try {
-                _state.value = currentState.copy(isSaving = true, error = null)
                 
                 val currentTime = System.currentTimeMillis()
                 val currentMileage = currentState.currentMileage.toMileageOrNull() ?: 0
@@ -405,12 +463,18 @@ class AddCarViewModel @Inject constructor(
                         currentMileage = currentMileage,
                         purchaseMileage = purchaseMileage,
                         purchaseDate = currentState.purchaseDateMillis,
+                        purchasePrice = currentState.purchasePrice.toDecimalOrNull(),
                         mainPhotoPath = currentState.mainPhotoPath,
                         photosPaths = currentState.photosPaths.ifEmpty { null },
                         notes = currentState.notes.ifBlank { null },
                         updatedAt = currentTime
                     )
                     carRepository.updateCar(car)
+                    if (lowersMileage) {
+                        // Пробег — максимум по записям: без «прижатия» записей синхронизация
+                        // при следующем запуске вернула бы прежнее значение
+                        carRepository.lowerMileageWithRecords(car.id, currentMileage)
+                    }
                 } else {
                     // Insert new car
                     val car = Car(
@@ -435,6 +499,7 @@ class AddCarViewModel @Inject constructor(
                         currentMileage = currentMileage,
                         purchaseMileage = purchaseMileage,
                         purchaseDate = currentState.purchaseDateMillis,
+                        purchasePrice = currentState.purchasePrice.toDecimalOrNull(),
                         mainPhotoPath = currentState.mainPhotoPath,
                         photosPaths = currentState.photosPaths.ifEmpty { null },
                         notes = currentState.notes.ifBlank { null },
@@ -456,13 +521,16 @@ class AddCarViewModel @Inject constructor(
                     )
                 )
 
-                _state.value = currentState.copy(
+                // Текущее состояние, а не снимок: в снимке мог остаться диалог подтверждения
+                _state.value = _state.value.copy(
                     isSaving = false,
-                    isSaved = true
+                    isSaved = true,
+                    lowerMileageConfirmation = null
                 )
             } catch (e: Exception) {
-                _state.value = currentState.copy(
+                _state.value = _state.value.copy(
                     isSaving = false,
+                    lowerMileageConfirmation = null,
                     error = e.message
                 )
             }

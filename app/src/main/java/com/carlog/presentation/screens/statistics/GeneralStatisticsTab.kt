@@ -1,5 +1,7 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,51 +21,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private fun getDateRangeText(period: StatisticsPeriod, specificMonth: YearMonth?): String {
-    val now = LocalDate.now()
-    val formatter = DateTimeFormatter.ofPattern("d MMM", Locale("ru"))
-    
-    // Для 2 недель показываем детальные интервалы
-    if (period == StatisticsPeriod.TWO_WEEKS) {
-        val currentMonday = now.minusDays(now.dayOfWeek.value.toLong() - 1)
-        val previousMonday = currentMonday.minusWeeks(1)
-        val previousSunday = previousMonday.plusDays(6)
-        return "неделя 1: ${previousMonday.format(formatter)} - ${previousSunday.format(formatter)}\n" +
-               "неделя 2: ${currentMonday.format(formatter)} - ${now.format(formatter)}"
-    }
-    
-    // Для месяца показываем 4 недели
-    if (period == StatisticsPeriod.MONTH) {
-        val startDate = now.minusMonths(1)
-        val currentMonday = startDate.minusDays(startDate.dayOfWeek.value.toLong() - 1)
-        val weeks = StringBuilder()
-        for (i in 0..3) {
-            val weekMonday = currentMonday.plusWeeks(i.toLong())
-            val weekSunday = weekMonday.plusDays(6)
-            if (i > 0) weeks.append("\n")
-            weeks.append("неделя ${i + 1}: ${weekMonday.format(formatter)} - ${weekSunday.format(formatter)}")
-        }
-        return weeks.toString()
-    }
-    
-    val (start, end) = when {
-        specificMonth != null -> {
-            val startDate = specificMonth.atDay(1)
-            val endDate = specificMonth.atEndOfMonth()
-            startDate to endDate
-        }
-        period == StatisticsPeriod.WEEK -> {
-            val monday = now.minusDays(now.dayOfWeek.value.toLong() - 1)
-            val sunday = monday.plusDays(6)
-            monday to sunday
-        }
-        else -> return ""
-    }
-    
-    val dateFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru"))
-    return "${start.format(dateFormatter)} - ${end.format(dateFormatter)}"
-}
-
 @Composable
 fun GeneralStatisticsTab(
     statistics: GeneralStatistics?,
@@ -73,7 +30,7 @@ fun GeneralStatisticsTab(
 ) {
     if (statistics == null) {
         EmptyTabContent(
-            message = "Нет данных для отображения общей статистики",
+            message = stringResource(R.string.stats_general_empty),
             modifier = modifier
         )
         return
@@ -94,7 +51,7 @@ fun GeneralStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Распределение расходов",
+                        text = stringResource(R.string.stats_cost_distribution),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -122,11 +79,11 @@ fun GeneralStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Тренд расходов",
+                        text = stringResource(R.string.stats_cost_trend),
                         style = MaterialTheme.typography.titleMedium
                     )
                     
-                    val dateRange = getDateRangeText(selectedPeriod, specificMonth)
+                    val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                     if (dateRange.isNotEmpty()) {
                         Text(
                             text = dateRange,
@@ -159,57 +116,59 @@ fun GeneralStatisticsTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Ключевые показатели",
+                    text = stringResource(R.string.stats_key_metrics),
                     style = MaterialTheme.typography.titleMedium
                 )
                 
                 MetricRow(
-                    label = "Общие расходы",
+                    label = stringResource(R.string.stats_total_costs),
                     value = formatCurrency(statistics.totalCost)
                 )
                 
                 MetricRow(
-                    label = "Стоимость за км",
-                    value = formatCurrency(statistics.costPerKm) + "/км"
+                    label = stringResource(R.string.stats_cost_per_km),
+                    value = formatCurrency(statistics.costPerKm) + stringResource(R.string.stats_per_km_suffix)
                 )
                 
                 // Show mileage metrics only if appropriate
                 if (statistics.shouldHideKmPerDay) {
                     // При фильтре по конкретному диапазону пробега метрика км/день не имеет смысла
                     Text(
-                        text = "Средний пробег в день не рассчитывается для выбранного диапазона пробега",
+                        text = stringResource(R.string.stats_avg_daily_not_for_mileage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 } else if (statistics.needsPurchaseDateInfo) {
                     MetricRow(
-                        label = "Средний пробег",
-                        value = "Нет даты покупки (зайдите в редактирование информации об авто).",
+                        label = stringResource(R.string.stats_avg_mileage),
+                        value = stringResource(R.string.stats_no_purchase_date),
                         isWarning = true
                     )
                 } else {
                     MetricRow(
-                        label = "Средний пробег в день",
-                        value = formatNumber(statistics.averageKmPerDay) + " км"
+                        label = stringResource(R.string.stats_avg_km_per_day),
+                        value = stringResource(R.string.stats_km_value, formatNumber(statistics.averageKmPerDay))
                     )
                     
                     MetricRow(
-                        label = "Средний пробег в месяц",
-                        value = formatNumber(statistics.averageKmPerMonth) + " км"
+                        label = stringResource(R.string.stats_avg_km_per_month),
+                        value = stringResource(R.string.stats_km_value, formatNumber(statistics.averageKmPerMonth))
                     )
                 }
                 
                 if (statistics.mostExpensiveMonth != null) {
                     MetricRow(
-                        label = "Самый дорогой месяц",
+                        label = stringResource(R.string.stats_most_expensive_month),
                         value = statistics.mostExpensiveMonth
                     )
                 }
             }
         }
+
     }
 }
+
 
 @Composable
 internal fun DistributionItem(

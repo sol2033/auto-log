@@ -30,10 +30,8 @@ fun MonthYearPickerDialog(
     var selectedYear by remember { mutableStateOf(initialYearMonth.year) }
     var selectedMonth by remember { mutableStateOf(initialYearMonth.monthValue) }
     
-    val months = listOf(
-        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
-    )
+    // Названия месяцев — на языке приложения (Locale.getDefault ставит MainActivity)
+    val months = remember { StatisticsLabels(java.util.Locale.getDefault()).let { labels -> java.time.Month.entries.map { labels.monthFull(it).replaceFirstChar(Char::uppercaseChar) } } }
     
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -51,7 +49,7 @@ fun MonthYearPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { selectedYear-- }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Предыдущий год")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.stats_prev_year))
                     }
                     
                     Text(
@@ -63,7 +61,7 @@ fun MonthYearPickerDialog(
                         onClick = { selectedYear++ },
                         enabled = selectedYear < YearMonth.now().year + 10
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Следующий год")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.stats_next_year))
                     }
                 }
                 

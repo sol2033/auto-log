@@ -151,4 +151,36 @@ class ConsumableFormRulesTest {
             )
         )
     }
+
+    // --- Дата и пробег замены ---
+
+    private val day = 86_400_000L
+    private val installedAt = com.carlog.util.DateUtils.startOfDayMillis(java.time.LocalDate.of(2026, 5, 10))
+
+    @Test
+    fun `замена в день установки и на том же пробеге допустима`() {
+        assertNull(ConsumableFormRules.replacementProblem(90_000, installedAt + 3_600_000, "90 000", installedAt))
+    }
+
+    @Test
+    fun `пробег замены меньше пробега установки отклоняется`() {
+        assertEquals(
+            ReplacementProblem.MILEAGE_BEFORE_INSTALL,
+            ConsumableFormRules.replacementProblem(90_000, installedAt, "89999", installedAt + day)
+        )
+    }
+
+    @Test
+    fun `дата замены раньше установки отклоняется`() {
+        assertEquals(
+            ReplacementProblem.DATE_BEFORE_INSTALL,
+            ConsumableFormRules.replacementProblem(90_000, installedAt, "95000", installedAt - day)
+        )
+    }
+
+    @Test
+    fun `пустой и нечисловой пробег замены отклоняются`() {
+        assertEquals(ReplacementProblem.MILEAGE_INVALID, ConsumableFormRules.replacementProblem(90_000, installedAt, "", installedAt))
+        assertEquals(ReplacementProblem.MILEAGE_INVALID, ConsumableFormRules.replacementProblem(90_000, installedAt, "abc", installedAt))
+    }
 }

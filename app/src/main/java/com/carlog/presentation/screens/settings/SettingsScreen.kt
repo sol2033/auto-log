@@ -38,7 +38,31 @@ fun SettingsScreen(
     val language by viewModel.language.collectAsState()
     val oilConsumptionEnabled by viewModel.oilConsumptionEnabled.collectAsState()
     val oilVolumeUnit by viewModel.oilVolumeUnit.collectAsState()
+    val remindersEnabled by viewModel.remindersEnabled.collectAsState()
     val context = LocalContext.current
+    // Разрешены ли уведомления — перепроверяем при возврате на экран (могли включить в системе)
+    var notificationsAllowed by remember { mutableStateOf(notificationsAllowed(context)) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                notificationsAllowed = notificationsAllowed(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> notificationsAllowed = granted && notificationsAllowed(context) }
+    val onRemindersToggle: (Boolean) -> Unit = { enabled ->
+        viewModel.setRemindersEnabled(enabled)
+        if (enabled && !notificationsAllowed &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        ) {
+            permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val scope = rememberCoroutineScope()
 
     Scaffold(
@@ -109,6 +133,28 @@ fun SettingsScreen(
                 modifier = Modifier.clickable {
                     viewModel.setOilConsumptionEnabled(!oilConsumptionEnabled)
                 }
+            )
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_reminders)) },
+                supportingContent = {
+                    Column {
+                        Text(stringResource(R.string.settings_reminders_subtitle))
+                        // Переключатель включён, а система уведомления не пропускает —
+                        // иначе человек ждал бы напоминаний, которые не придут
+                        if (remindersEnabled && !notificationsAllowed) {
+                            Text(
+                                text = stringResource(R.string.settings_reminders_blocked),
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.clickable { openNotificationSettings(context) }
+                            )
+                        }
+                    }
+                },
+                trailingContent = {
+                    Switch(checked = remindersEnabled, onCheckedChange = onRemindersToggle)
+                },
+                modifier = Modifier.clickable { onRemindersToggle(!remindersEnabled) }
             )
 
             // Единица — только когда учёт включён: без него объёмов масла нигде не видно
@@ -399,4 +445,15 @@ fun LinkItem(
             }
         }
     )
+}
+
+private fun notificationsAllowed(context: android.content.Context): Boolean =
+    androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+/** Системный экран уведомлений приложения: после отказа спросить из приложения уже нельзя */
+private fun openNotificationSettings(context: android.content.Context) {
+    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }

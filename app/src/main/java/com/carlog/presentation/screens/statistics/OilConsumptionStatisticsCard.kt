@@ -88,7 +88,7 @@ private fun IntervalRow(number: Int, interval: OilInterval) {
         }
         val drop = interval.levelDrop
         Hint(
-            "${interval.startMileage} → ${interval.endMileage} км · " +
+            stringResource(R.string.stats_oil_interval_range, interval.startMileage, interval.endMileage) + " · " +
                 stringResource(R.string.oil_interval_topped_up, oilVolumeText(interval.topUpLiters)) +
                 when {
                     drop != null -> " · " + stringResource(R.string.oil_interval_level_drop, oilVolumeText(drop.liters))

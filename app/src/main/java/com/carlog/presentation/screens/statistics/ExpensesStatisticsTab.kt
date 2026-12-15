@@ -1,5 +1,7 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,7 +20,7 @@ fun ExpensesStatisticsTab(
 ) {
     if (statistics == null) {
         EmptyTabContent(
-            message = "Нет данных о прочих расходах.\nДобавьте расходы, чтобы увидеть статистику.",
+            message = stringResource(R.string.stats_expenses_empty),
             modifier = modifier
         )
         return
@@ -39,7 +41,7 @@ fun ExpensesStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Распределение по категориям",
+                        text = stringResource(R.string.stats_distribution_by_category),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -67,7 +69,7 @@ fun ExpensesStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Расходы по месяцам",
+                        text = stringResource(R.string.stats_costs_by_month),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -95,7 +97,7 @@ fun ExpensesStatisticsTab(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Топ категорий по сумме",
+                        text = stringResource(R.string.stats_top_categories),
                         style = MaterialTheme.typography.titleMedium
                     )
                     
@@ -118,12 +120,12 @@ fun ExpensesStatisticsTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Ключевые показатели",
+                    text = stringResource(R.string.stats_key_metrics),
                     style = MaterialTheme.typography.titleMedium
                 )
                 
                 MetricRow(
-                    label = "Общая стоимость расходов",
+                    label = stringResource(R.string.stats_expenses_total),
                     value = formatCurrency(statistics.totalExpensesCost)
                 )
             }

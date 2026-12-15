@@ -24,60 +24,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private fun getPeriodLabel(period: StatisticsPeriod): String {
-    return when (period) {
-        StatisticsPeriod.WEEK -> "по дням"
-        StatisticsPeriod.TWO_WEEKS, StatisticsPeriod.MONTH -> "по неделям"
-        StatisticsPeriod.THREE_MONTHS, StatisticsPeriod.SIX_MONTHS, StatisticsPeriod.YEAR -> "по месяцам"
-        StatisticsPeriod.ALL_TIME -> "по месяцам"
-    }
-}
-
-private fun getDateRangeText(period: StatisticsPeriod, specificMonth: YearMonth?): String {
-    val now = LocalDate.now()
-    val formatter = DateTimeFormatter.ofPattern("d MMM", Locale("ru"))
-    
-    // Для 2 недель показываем детальные интервалы
-    if (period == StatisticsPeriod.TWO_WEEKS) {
-        val currentMonday = now.minusDays(now.dayOfWeek.value.toLong() - 1)
-        val previousMonday = currentMonday.minusWeeks(1)
-        val previousSunday = previousMonday.plusDays(6)
-        return "неделя 1: ${previousMonday.format(formatter)} - ${previousSunday.format(formatter)}\n" +
-               "неделя 2: ${currentMonday.format(formatter)} - ${now.format(formatter)}"
-    }
-    
-    // Для месяца показываем 4 недели
-    if (period == StatisticsPeriod.MONTH) {
-        val startDate = now.minusMonths(1)
-        val currentMonday = startDate.minusDays(startDate.dayOfWeek.value.toLong() - 1)
-        val weeks = StringBuilder()
-        for (i in 0..3) {
-            val weekMonday = currentMonday.plusWeeks(i.toLong())
-            val weekSunday = weekMonday.plusDays(6)
-            if (i > 0) weeks.append("\n")
-            weeks.append("неделя ${i + 1}: ${weekMonday.format(formatter)} - ${weekSunday.format(formatter)}")
-        }
-        return weeks.toString()
-    }
-    
-    val (start, end) = when {
-        specificMonth != null -> {
-            val startDate = specificMonth.atDay(1)
-            val endDate = specificMonth.atEndOfMonth()
-            startDate to endDate
-        }
-        period == StatisticsPeriod.WEEK -> {
-            val monday = now.minusDays(now.dayOfWeek.value.toLong() - 1)
-            val sunday = monday.plusDays(6)
-            monday to sunday
-        }
-        else -> return ""
-    }
-    
-    val dateFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru"))
-    return "${start.format(dateFormatter)} - ${end.format(dateFormatter)}"
-}
-
 @Composable
 fun FuelStatisticsTab(
     statistics: FuelStatistics?,
@@ -91,7 +37,7 @@ fun FuelStatisticsTab(
 ) {
     if (statistics == null) {
         EmptyTabContent(
-            message = "Нет данных для отображения статистики по заправкам.\nДобавьте заправки для просмотра статистики.",
+            message = stringResource(R.string.stats_fuel_empty),
             modifier = modifier
         )
         return
@@ -112,12 +58,12 @@ fun FuelStatisticsTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Общая статистика",
+                    text = stringResource(R.string.stats_fuel_overview),
                     style = MaterialTheme.typography.titleMedium
                 )
                 
                 MetricRow(
-                    label = "Общая стоимость всего топлива",
+                    label = stringResource(R.string.stats_fuel_total_cost_all),
                     value = formatCurrency(statistics.totalFuelCost)
                 )
             }
@@ -149,12 +95,12 @@ fun FuelStatisticsTab(
                     )
                     
                     MetricRow(
-                        label = "Общее количество",
+                        label = stringResource(R.string.stats_fuel_total_amount),
                         value = "${formatNumber(fuelTypeStats.totalLiters)} ${fuelTypeStats.summary.unit}"
                     )
                     
                     MetricRow(
-                        label = "Общая стоимость",
+                        label = stringResource(R.string.stats_fuel_total_cost),
                         value = formatCurrency(fuelTypeStats.totalCost)
                     )
                     
@@ -163,11 +109,11 @@ fun FuelStatisticsTab(
                         Spacer(modifier = Modifier.height(8.dp))
                         
                         Text(
-                            text = "Расход ${getPeriodLabel(selectedPeriod)} (${fuelTypeStats.summary.unit})",
+                            text = stringResource(R.string.stats_fuel_consumption_by, statisticsGroupingLabel(selectedPeriod), fuelTypeStats.summary.unit),
                             style = MaterialTheme.typography.titleMedium
                         )
                         
-                        val dateRange = getDateRangeText(selectedPeriod, specificMonth)
+                        val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                         if (dateRange.isNotEmpty()) {
                             Text(
                                 text = dateRange,
@@ -202,11 +148,11 @@ fun FuelStatisticsTab(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
-                        text = "Расходы на топливо ${getPeriodLabel(selectedPeriod)} (все типы)",
+                        text = stringResource(R.string.stats_fuel_costs_by, statisticsGroupingLabel(selectedPeriod)),
                         style = MaterialTheme.typography.titleMedium
                     )
                     
-                    val dateRange = getDateRangeText(selectedPeriod, specificMonth)
+                    val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                     if (dateRange.isNotEmpty()) {
                         Text(
                             text = dateRange,

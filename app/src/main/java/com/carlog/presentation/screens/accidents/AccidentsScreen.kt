@@ -231,7 +231,7 @@ private fun AccidentCard(
                 if (accident.repairCost != null) {
                     Column {
                         Text(
-                            text = "Ремонт",
+                            text = stringResource(R.string.maintenance_type_repair),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

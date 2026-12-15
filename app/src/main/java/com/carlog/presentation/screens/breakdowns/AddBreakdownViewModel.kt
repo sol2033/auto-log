@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.breakdowns
 
+import com.carlog.data.local.DbTransaction
 import com.carlog.util.moneyInputError
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -260,6 +261,7 @@ class AddBreakdownViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
     private val dataChangeNotifier: DataChangeNotifier,
     private val nameSuggestionRepository: NameSuggestionRepository,
+    private val transaction: DbTransaction,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     
@@ -797,199 +799,282 @@ class AddBreakdownViewModel @Inject constructor(
                 }
                 val totalCost = partsCost + (serviceCost ?: 0.0)
                 
-                // Расходники ТО: обновляем сохранённые, создаём добавленные, удаляем убранные.
-                // До 1.2.4 сюда попадало только создание нового ТО — расходники готового
-                // не редактировались вовсе (кнопка добавления была отключена)
-                val linkedConsumableIds = mutableListOf<Long>()
-                if (currentState.temporaryConsumables.isNotEmpty() ||
-                    currentState.originalConsumableIds.isNotEmpty()
-                ) {
-                    // Снимок до изменений: по нему ищутся предшественники в цепочке замен
-                    val carConsumables = consumableRepository
-                        .getConsumablesByCarId(currentState.carId).firstOrNull() ?: emptyList()
+                // Все записи события — одной транзакцией: сбой посередине (нет места, гонка
+                // с бэкапом) оставлял расходники без события или событие без запчастей,
+                // и стоимость в статистике пропадала или считалась дважды
+                transaction.run {
+                    // Расходники ТО: обновляем сохранённые, создаём добавленные, удаляем убранные.
+                    // До 1.2.4 сюда попадало только создание нового ТО — расходники готового
+                    // не редактировались вовсе (кнопка добавления была отключена)
+                    val linkedConsumableIds = mutableListOf<Long>()
+                    if (currentState.temporaryConsumables.isNotEmpty() ||
+                        currentState.originalConsumableIds.isNotEmpty()
+                    ) {
+                        // Снимок до изменений: по нему ищутся предшественники в цепочке замен
+                        val carConsumables = consumableRepository
+                            .getConsumablesByCarId(currentState.carId).firstOrNull() ?: emptyList()
 
-                    for (tempConsumable in currentState.temporaryConsumables) {
-                        val existing = tempConsumable.consumableId
-                            ?.let { id -> carConsumables.firstOrNull { it.id == id } }
+                        for (tempConsumable in currentState.temporaryConsumables) {
+                            val existing = tempConsumable.consumableId
+                                ?.let { id -> carConsumables.firstOrNull { it.id == id } }
 
-                        if (existing != null) {
-                            // Категория сохранённой позиции в форме не меняется — на ней
-                            // держится цепочка замен, поэтому берём её из исходной записи
-                            val updated = existing.copy(
-                                customName = tempConsumable.customName,
-                                manufacturer = tempConsumable.manufacturer,
-                                articleNumber = tempConsumable.articleNumber,
-                                cost = tempConsumable.cost,
-                                isInstalledAtService = tempConsumable.isInstalledAtService,
-                                serviceCost = tempConsumable.serviceCost,
-                                volume = tempConsumable.volume,
-                                replacementIntervalMileage = tempConsumable.replacementIntervalMileage,
-                                replacementIntervalDays = tempConsumable.replacementIntervalDays,
-                                notes = tempConsumable.notes,
-                                quantity = tempConsumable.quantity,
-                                // Дата и пробег установки следуют событию — как у его запчастей
-                                installationMileage = breakdownMileage,
-                                installationDate = currentState.breakdownDate,
-                                // Связь держится в обе стороны: по linkedMaintenanceId
-                                // расходник попадает в карточку события и в его ТО-часть
-                                // в статистике (иначе те же деньги считаются ещё и «отдельными»)
-                                linkedMaintenanceId = currentState.breakdownId
-                                    ?: existing.linkedMaintenanceId,
-                                updatedAt = currentTime
-                            )
-                            consumableRepository.updateConsumable(updated)
+                            if (existing != null) {
+                                // Категория сохранённой позиции в форме не меняется — на ней
+                                // держится цепочка замен, поэтому берём её из исходной записи
+                                val updated = existing.copy(
+                                    customName = tempConsumable.customName,
+                                    manufacturer = tempConsumable.manufacturer,
+                                    articleNumber = tempConsumable.articleNumber,
+                                    cost = tempConsumable.cost,
+                                    isInstalledAtService = tempConsumable.isInstalledAtService,
+                                    serviceCost = tempConsumable.serviceCost,
+                                    volume = tempConsumable.volume,
+                                    replacementIntervalMileage = tempConsumable.replacementIntervalMileage,
+                                    replacementIntervalDays = tempConsumable.replacementIntervalDays,
+                                    notes = tempConsumable.notes,
+                                    quantity = tempConsumable.quantity,
+                                    // Дата и пробег установки следуют событию — как у его запчастей
+                                    installationMileage = breakdownMileage,
+                                    installationDate = currentState.breakdownDate,
+                                    // Связь держится в обе стороны: по linkedMaintenanceId
+                                    // расходник попадает в карточку события и в его ТО-часть
+                                    // в статистике (иначе те же деньги считаются ещё и «отдельными»)
+                                    linkedMaintenanceId = currentState.breakdownId
+                                        ?: existing.linkedMaintenanceId,
+                                    updatedAt = currentTime
+                                )
+                                consumableRepository.updateConsumable(updated)
 
-                            // Дату ТО исправили — у предшественника едет дата замены,
-                            // иначе связь «кто кого заменил» рвётся
-                            if (existing.installationDate != updated.installationDate ||
-                                existing.installationMileage != updated.installationMileage
-                            ) {
-                                ConsumableChainRepair.predecessorToShift(carConsumables, existing)
+                                // Дату ТО исправили — у предшественника едет дата замены,
+                                // иначе связь «кто кого заменил» рвётся
+                                if (existing.installationDate != updated.installationDate ||
+                                    existing.installationMileage != updated.installationMileage
+                                ) {
+                                    ConsumableChainRepair.predecessorToShift(carConsumables, existing)
+                                        ?.let { predecessor ->
+                                            consumableRepository.updateConsumable(
+                                                predecessor.copy(
+                                                    replacementDate = updated.installationDate,
+                                                    replacementMileage = updated.installationMileage,
+                                                    updatedAt = currentTime
+                                                )
+                                            )
+                                        }
+                                }
+
+                                linkedConsumableIds.add(existing.id)
+                            } else {
+                                // Куда новая позиция встаёт в цепочке категории, решает её пробег:
+                                // событие может быть и давним (заполняют пропущенное ТО), и тогда
+                                // активной остаётся более свежая установка. Разовые позиции
+                                // «Другое» цепочки не образуют — их план всегда «просто активна»
+                                val plan = ConsumableChainRepair.insertPlan(
+                                    sameCategory = chainWithoutRemoved(currentState, tempConsumable.category),
+                                    category = tempConsumable.category,
+                                    installationMileage = breakdownMileage,
+                                    installationDate = currentState.breakdownDate
+                                )
+
+                                plan.replaced.forEach { replaced ->
+                                    val base = if (oilAnswer != null && replaced.id == closedOil?.id) {
+                                        OilConsumptionCalculator.withLevelDrop(replaced, oilAnswer)
+                                    } else replaced
+                                    consumableRepository.updateConsumable(
+                                        base.copy(
+                                            isActive = false,
+                                            replacementDate = currentState.breakdownDate,
+                                            replacementMileage = breakdownMileage,
+                                            updatedAt = currentTime
+                                        )
+                                    )
+                                }
+
+                                val consumable = tempConsumable.toConsumable(
+                                    carId = currentState.carId,
+                                    installationMileage = breakdownMileage,
+                                    installationDate = currentState.breakdownDate,
+                                    // Для нового ТО id ещё нет — проставляется после вставки записи
+                                    linkedMaintenanceId = currentState.breakdownId
+                                ).copy(
+                                    isActive = plan.isActive,
+                                    replacementMileage = plan.replacementMileage,
+                                    replacementDate = plan.replacementDate
+                                )
+                                linkedConsumableIds.add(consumableRepository.insertConsumable(consumable))
+                            }
+                        }
+
+                        // Убранные из формы позиции удаляются из модуля «Расходники»;
+                        // предшественник возвращается в активные, если после этого
+                        // в категории не осталось ни одного активного.
+                        // Снимок берём заново: если в этот же заход позицию заменили новой в той же
+                        // категории, активна уже она — и воскрешать предшественника нельзя
+                        val consumablesAfterUpsert = consumableRepository
+                            .getConsumablesByCarId(currentState.carId).firstOrNull() ?: emptyList()
+                        removedConsumableIds(currentState)
+                            .mapNotNull { id -> carConsumables.firstOrNull { it.id == id } }
+                            .forEach { removed ->
+                                consumableRepository.deleteConsumable(removed)
+                                ConsumableChainRepair
+                                    .reactivationTarget(
+                                        consumablesAfterUpsert.filterNot { it.id == removed.id },
+                                        removed
+                                    )
                                     ?.let { predecessor ->
                                         consumableRepository.updateConsumable(
                                             predecessor.copy(
-                                                replacementDate = updated.installationDate,
-                                                replacementMileage = updated.installationMileage,
+                                                isActive = true,
+                                                replacementDate = null,
+                                                replacementMileage = null,
                                                 updatedAt = currentTime
                                             )
                                         )
                                     }
                             }
-
-                            linkedConsumableIds.add(existing.id)
-                        } else {
-                            // Куда новая позиция встаёт в цепочке категории, решает её пробег:
-                            // событие может быть и давним (заполняют пропущенное ТО), и тогда
-                            // активной остаётся более свежая установка. Разовые позиции
-                            // «Другое» цепочки не образуют — их план всегда «просто активна»
-                            val plan = ConsumableChainRepair.insertPlan(
-                                sameCategory = chainWithoutRemoved(currentState, tempConsumable.category),
-                                category = tempConsumable.category,
-                                installationMileage = breakdownMileage,
-                                installationDate = currentState.breakdownDate
-                            )
-
-                            plan.replaced.forEach { replaced ->
-                                val base = if (oilAnswer != null && replaced.id == closedOil?.id) {
-                                    OilConsumptionCalculator.withLevelDrop(replaced, oilAnswer)
-                                } else replaced
-                                consumableRepository.updateConsumable(
-                                    base.copy(
-                                        isActive = false,
-                                        replacementDate = currentState.breakdownDate,
-                                        replacementMileage = breakdownMileage,
+                    }
+                
+                    // Если используются конкретные запчасти, добавляем их в БД.
+                    // Уже сохранённые (с partId) обновляются, а не вставляются заново —
+                    // иначе редактирование плодило бы дубликаты в модуле «Запчасти»
+                    val addedPartIds = mutableListOf<Long>()
+                    // Способ установки следует галочке «В сервисе» у самой записи: раньше здесь
+                    // было жёстко «Сервис», и запчасть из работы, сделанной своими руками,
+                    // всё равно числилась установленной в сервисе
+                    val partInstallationType =
+                        if (currentState.isServiceMaintenance) "Сервис" else "Самостоятельно"
+                    if (!currentState.useGeneralPartsCost) {
+                        for (addedPart in currentState.addedParts) {
+                            val existing = addedPart.partId?.let { partRepository.getPartById(it).firstOrNull() }
+                            if (existing != null) {
+                                partRepository.updatePart(
+                                    existing.copy(
+                                        name = addedPart.name,
+                                        manufacturer = addedPart.manufacturer.ifBlank { null },
+                                        partNumber = addedPart.partNumber.ifBlank { null },
+                                        installDate = currentState.breakdownDate,
+                                        installMileage = breakdownMileage,
+                                        price = addedPart.price,
+                                        quantity = addedPart.quantity,
+                                        installationType = partInstallationType,
+                                        photosPaths = addedPart.photosPaths.ifEmpty { null },
+                                        notes = addedPart.notes.ifBlank { null },
+                                        // Тип берётся у самой позиции, а не у события
+                                        maintenanceType = addedPart.maintenanceType.name,
+                                        showInPartsList = addedPart.showInPartsList,
                                         updatedAt = currentTime
                                     )
                                 )
-                            }
-
-                            val consumable = tempConsumable.toConsumable(
-                                carId = currentState.carId,
-                                installationMileage = breakdownMileage,
-                                installationDate = currentState.breakdownDate,
-                                // Для нового ТО id ещё нет — проставляется после вставки записи
-                                linkedMaintenanceId = currentState.breakdownId
-                            ).copy(
-                                isActive = plan.isActive,
-                                replacementMileage = plan.replacementMileage,
-                                replacementDate = plan.replacementDate
-                            )
-                            linkedConsumableIds.add(consumableRepository.insertConsumable(consumable))
-                        }
-                    }
-
-                    // Убранные из формы позиции удаляются из модуля «Расходники»;
-                    // предшественник возвращается в активные, если после этого
-                    // в категории не осталось ни одного активного.
-                    // Снимок берём заново: если в этот же заход позицию заменили новой в той же
-                    // категории, активна уже она — и воскрешать предшественника нельзя
-                    val consumablesAfterUpsert = consumableRepository
-                        .getConsumablesByCarId(currentState.carId).firstOrNull() ?: emptyList()
-                    removedConsumableIds(currentState)
-                        .mapNotNull { id -> carConsumables.firstOrNull { it.id == id } }
-                        .forEach { removed ->
-                            consumableRepository.deleteConsumable(removed)
-                            ConsumableChainRepair
-                                .reactivationTarget(
-                                    consumablesAfterUpsert.filterNot { it.id == removed.id },
-                                    removed
-                                )
-                                ?.let { predecessor ->
-                                    consumableRepository.updateConsumable(
-                                        predecessor.copy(
-                                            isActive = true,
-                                            replacementDate = null,
-                                            replacementMileage = null,
-                                            updatedAt = currentTime
-                                        )
-                                    )
-                                }
-                        }
-                }
-                
-                // Если используются конкретные запчасти, добавляем их в БД.
-                // Уже сохранённые (с partId) обновляются, а не вставляются заново —
-                // иначе редактирование плодило бы дубликаты в модуле «Запчасти»
-                val addedPartIds = mutableListOf<Long>()
-                // Способ установки следует галочке «В сервисе» у самой записи: раньше здесь
-                // было жёстко «Сервис», и запчасть из работы, сделанной своими руками,
-                // всё равно числилась установленной в сервисе
-                val partInstallationType =
-                    if (currentState.isServiceMaintenance) "Сервис" else "Самостоятельно"
-                if (!currentState.useGeneralPartsCost) {
-                    for (addedPart in currentState.addedParts) {
-                        val existing = addedPart.partId?.let { partRepository.getPartById(it).firstOrNull() }
-                        if (existing != null) {
-                            partRepository.updatePart(
-                                existing.copy(
+                                addedPartIds.add(existing.id)
+                            } else {
+                                val part = Part(
+                                    carId = currentState.carId,
                                     name = addedPart.name,
                                     manufacturer = addedPart.manufacturer.ifBlank { null },
                                     partNumber = addedPart.partNumber.ifBlank { null },
                                     installDate = currentState.breakdownDate,
                                     installMileage = breakdownMileage,
+                                    installationType = partInstallationType,
                                     price = addedPart.price,
                                     quantity = addedPart.quantity,
-                                    installationType = partInstallationType,
+                                    servicePrice = null,
                                     photosPaths = addedPart.photosPaths.ifEmpty { null },
+                                    isBroken = false,
                                     notes = addedPart.notes.ifBlank { null },
-                                    // Тип берётся у самой позиции, а не у события
                                     maintenanceType = addedPart.maintenanceType.name,
                                     showInPartsList = addedPart.showInPartsList,
+                                    createdAt = currentTime,
                                     updatedAt = currentTime
                                 )
-                            )
-                            addedPartIds.add(existing.id)
-                        } else {
-                            val part = Part(
-                                carId = currentState.carId,
-                                name = addedPart.name,
-                                manufacturer = addedPart.manufacturer.ifBlank { null },
-                                partNumber = addedPart.partNumber.ifBlank { null },
-                                installDate = currentState.breakdownDate,
-                                installMileage = breakdownMileage,
-                                installationType = partInstallationType,
-                                price = addedPart.price,
-                                quantity = addedPart.quantity,
-                                servicePrice = null,
-                                photosPaths = addedPart.photosPaths.ifEmpty { null },
-                                isBroken = false,
-                                notes = addedPart.notes.ifBlank { null },
-                                maintenanceType = addedPart.maintenanceType.name,
-                                showInPartsList = addedPart.showInPartsList,
-                                createdAt = currentTime,
-                                updatedAt = currentTime
-                            )
-                            addedPartIds.add(partRepository.insertPart(part))
+                                addedPartIds.add(partRepository.insertPart(part))
+                            }
                         }
                     }
+
+                    // Запчасти, убранные из списка (или весь список — при переходе на общую сумму),
+                    // больше не относятся к записи и удаляются из модуля «Запчасти»
+                    currentState.originalPartIds.filterNot { addedPartIds.contains(it) }.forEach { partId ->
+                        partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
+                    }
+
+                    if (currentState.breakdownId != null && currentState.originalBreakdown != null) {
+                        // Обновляем через copy: createdAt и поля, которых нет в форме, берутся
+                        // из исходной записи. Раньше её собирали заново, и linkedConsumableIds
+                        // обнулялись — после чего удаление ТО переставало удалять его расходники
+                        val breakdown = currentState.originalBreakdown.copy(
+                            carId = currentState.carId,
+                            maintenanceType = currentState.maintenanceType?.name,
+                            title = currentState.title,
+                            description = currentState.description,
+                            breakdownDate = currentState.breakdownDate,
+                            breakdownMileage = breakdownMileage,
+                            brokenPartName = currentState.brokenPartName.ifBlank { null },
+                            installedPartIds = if (addedPartIds.isNotEmpty()) addedPartIds else null,
+                            // Расходники редактируются вместе с записью и больше не зависят от
+                            // типа события, поэтому привязка всегда идёт из формы
+                            linkedConsumableIds = linkedConsumableIds.ifEmpty { null },
+                            isServiceMaintenance = currentState.isServiceMaintenance,
+                            partsCost = partsCost,
+                            workItems = workItems,
+                            serviceCost = serviceCost,
+                            totalCost = totalCost,
+                            isWarrantyRepair = currentState.isWarrantyRepair,
+                            serviceName = currentState.serviceName.ifBlank { null },
+                            serviceAddress = currentState.serviceAddress.ifBlank { null },
+                            photosPaths = currentState.photosPaths.ifEmpty { null },
+                            notes = currentState.notes.ifBlank { null },
+                            updatedAt = currentTime
+                        )
+                        breakdownRepository.updateBreakdown(breakdown)
+                        // linkedMaintenanceId проставлен выше, при записи самих расходников:
+                        // id события известен с самого начала
+                    } else {
+                        val breakdown = Breakdown(
+                            carId = currentState.carId,
+                            maintenanceType = currentState.maintenanceType?.name,
+                            title = currentState.title,
+                            description = currentState.description,
+                            breakdownDate = currentState.breakdownDate,
+                            breakdownMileage = breakdownMileage,
+                            brokenPartName = currentState.brokenPartName.ifBlank { null },
+                            installedPartIds = if (addedPartIds.isNotEmpty()) addedPartIds else null,
+                            linkedConsumableIds = if (linkedConsumableIds.isNotEmpty()) linkedConsumableIds else null,
+                            isServiceMaintenance = currentState.isServiceMaintenance,
+                            partsCost = partsCost,
+                            workItems = workItems,
+                            serviceCost = serviceCost,
+                            totalCost = totalCost,
+                            isWarrantyRepair = currentState.isWarrantyRepair,
+                            serviceName = currentState.serviceName.ifBlank { null },
+                            serviceAddress = currentState.serviceAddress.ifBlank { null },
+                            photosPaths = currentState.photosPaths.ifEmpty { null },
+                            notes = currentState.notes.ifBlank { null },
+                            createdAt = currentTime,
+                            updatedAt = currentTime
+                        )
+                        val newBreakdownId = breakdownRepository.insertBreakdown(breakdown)
+
+                        // Привязываем расходники к событию. От типа события это больше не зависит:
+                        // с 1.2.4 тип выводится из содержимого и в форме остаётся «Ремонт», а
+                        // непривязанный расходник выпадал из карточки события и считался в
+                        // статистике «отдельным» — то есть вторым разом
+                        linkedConsumableIds.forEach { consumableId ->
+                            val consumable = consumableRepository.getConsumableById(consumableId).firstOrNull()
+                            consumable?.let {
+                                consumableRepository.updateConsumable(
+                                    it.copy(linkedMaintenanceId = newBreakdownId)
+                                )
+                            }
+                        }
+                    }
+                
+                    // Обновляем пробег автомобиля до максимального
+                    // Уменьшили пробег события — пробег машины пересчитывается, а не только растёт
+                    carRepository.updateCarMileageAfterEdit(
+                        currentState.carId, currentState.originalBreakdown?.breakdownMileage, breakdownMileage
+                    )
                 }
 
-                // Запчасти, убранные из списка (или весь список — при переходе на общую сумму),
-                // больше не относятся к записи и удаляются из модуля «Запчасти»
-                currentState.originalPartIds.filterNot { addedPartIds.contains(it) }.forEach { partId ->
-                    partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
-                }
-
+                // Файлы — только после фиксации записи: при откате они ещё нужны.
                 // Вложения, на которые после сохранения никто не ссылается (убрали позицию,
                 // отдельный файл внутри неё или файл самого обслуживания), не оставляем
                 FileHelper.deleteFiles(
@@ -1004,80 +1089,6 @@ class AddBreakdownViewModel @Inject constructor(
                         )
                     )
                 )
-
-                if (currentState.breakdownId != null && currentState.originalBreakdown != null) {
-                    // Обновляем через copy: createdAt и поля, которых нет в форме, берутся
-                    // из исходной записи. Раньше её собирали заново, и linkedConsumableIds
-                    // обнулялись — после чего удаление ТО переставало удалять его расходники
-                    val breakdown = currentState.originalBreakdown.copy(
-                        carId = currentState.carId,
-                        maintenanceType = currentState.maintenanceType?.name,
-                        title = currentState.title,
-                        description = currentState.description,
-                        breakdownDate = currentState.breakdownDate,
-                        breakdownMileage = breakdownMileage,
-                        brokenPartName = currentState.brokenPartName.ifBlank { null },
-                        installedPartIds = if (addedPartIds.isNotEmpty()) addedPartIds else null,
-                        // Расходники редактируются вместе с записью и больше не зависят от
-                        // типа события, поэтому привязка всегда идёт из формы
-                        linkedConsumableIds = linkedConsumableIds.ifEmpty { null },
-                        isServiceMaintenance = currentState.isServiceMaintenance,
-                        partsCost = partsCost,
-                        workItems = workItems,
-                        serviceCost = serviceCost,
-                        totalCost = totalCost,
-                        isWarrantyRepair = currentState.isWarrantyRepair,
-                        serviceName = currentState.serviceName.ifBlank { null },
-                        serviceAddress = currentState.serviceAddress.ifBlank { null },
-                        photosPaths = currentState.photosPaths.ifEmpty { null },
-                        notes = currentState.notes.ifBlank { null },
-                        updatedAt = currentTime
-                    )
-                    breakdownRepository.updateBreakdown(breakdown)
-                    // linkedMaintenanceId проставлен выше, при записи самих расходников:
-                    // id события известен с самого начала
-                } else {
-                    val breakdown = Breakdown(
-                        carId = currentState.carId,
-                        maintenanceType = currentState.maintenanceType?.name,
-                        title = currentState.title,
-                        description = currentState.description,
-                        breakdownDate = currentState.breakdownDate,
-                        breakdownMileage = breakdownMileage,
-                        brokenPartName = currentState.brokenPartName.ifBlank { null },
-                        installedPartIds = if (addedPartIds.isNotEmpty()) addedPartIds else null,
-                        linkedConsumableIds = if (linkedConsumableIds.isNotEmpty()) linkedConsumableIds else null,
-                        isServiceMaintenance = currentState.isServiceMaintenance,
-                        partsCost = partsCost,
-                        workItems = workItems,
-                        serviceCost = serviceCost,
-                        totalCost = totalCost,
-                        isWarrantyRepair = currentState.isWarrantyRepair,
-                        serviceName = currentState.serviceName.ifBlank { null },
-                        serviceAddress = currentState.serviceAddress.ifBlank { null },
-                        photosPaths = currentState.photosPaths.ifEmpty { null },
-                        notes = currentState.notes.ifBlank { null },
-                        createdAt = currentTime,
-                        updatedAt = currentTime
-                    )
-                    val newBreakdownId = breakdownRepository.insertBreakdown(breakdown)
-
-                    // Привязываем расходники к событию. От типа события это больше не зависит:
-                    // с 1.2.4 тип выводится из содержимого и в форме остаётся «Ремонт», а
-                    // непривязанный расходник выпадал из карточки события и считался в
-                    // статистике «отдельным» — то есть вторым разом
-                    linkedConsumableIds.forEach { consumableId ->
-                        val consumable = consumableRepository.getConsumableById(consumableId).firstOrNull()
-                        consumable?.let {
-                            consumableRepository.updateConsumable(
-                                it.copy(linkedMaintenanceId = newBreakdownId)
-                            )
-                        }
-                    }
-                }
-                
-                // Обновляем пробег автомобиля до максимального
-                carRepository.updateCarMileageIfNeeded(currentState.carId, breakdownMileage)
 
                 // Уведомляем об изменении данных для авто-бэкапа
                 dataChangeNotifier.notifyDataChanged()

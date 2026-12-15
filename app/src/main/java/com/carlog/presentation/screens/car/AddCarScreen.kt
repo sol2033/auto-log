@@ -46,8 +46,8 @@ fun AddCarScreen(
             TopAppBar(
                 title = { 
                     Text(
-                        if (state.carId != null) "Редактировать автомобиль" 
-                        else "Добавить автомобиль"
+                        if (state.carId != null) stringResource(R.string.edit_car_title)
+                        else stringResource(R.string.add_car)
                     ) 
                 },
                 navigationIcon = {
@@ -63,7 +63,7 @@ fun AddCarScreen(
                         onClick = { viewModel.saveCar() },
                         enabled = !state.isSaving
                     ) {
-                        Icon(Icons.Default.Check, "Сохранить")
+                        Icon(Icons.Default.Check, stringResource(R.string.save))
                     }
                 }
             )
@@ -89,7 +89,7 @@ fun AddCarScreen(
             ) {
             // Required fields section
             Text(
-                text = "Основная информация *",
+                text = stringResource(R.string.basic_info),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -132,12 +132,12 @@ fun AddCarScreen(
                 value = state.purchaseDate,
                 onValueChange = {},
                 readOnly = true,
-                label = { Text("Дата покупки") },
+                label = { Text(stringResource(R.string.car_purchase_date)) },
                 isError = state.purchaseDateError != null,
                 supportingText = state.purchaseDateError?.let { { Text(it) } },
                 trailingIcon = {
                     IconButton(onClick = { showDatePicker = true }) {
-                        Icon(Icons.Default.CalendarToday, contentDescription = "Выбрать дату")
+                        Icon(Icons.Default.CalendarToday, contentDescription = stringResource(R.string.select_date))
                     }
                 },
                 modifier = Modifier
@@ -164,7 +164,7 @@ fun AddCarScreen(
                     },
                     dismissButton = {
                         TextButton(onClick = { showDatePicker = false }) {
-                            Text("Отмена")
+                            Text(stringResource(R.string.cancel))
                         }
                     }
                 ) {
@@ -175,10 +175,24 @@ fun AddCarScreen(
             OutlinedTextField(
                 value = state.purchaseMileage,
                 onValueChange = viewModel::updatePurchaseMileage,
-                label = { Text("Пробег при покупке (км) *") },
+                label = { Text(stringResource(R.string.car_purchase_mileage_required)) },
                 isError = state.purchaseMileageError != null,
                 supportingText = state.purchaseMileageError?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Цена покупки — необязательна: по ней статистика считает расходы в % от стоимости машины
+            OutlinedTextField(
+                value = state.purchasePrice,
+                onValueChange = viewModel::updatePurchasePrice,
+                label = { Text(stringResource(R.string.car_purchase_price)) },
+                isError = state.purchasePriceError != null,
+                supportingText = {
+                    Text(state.purchasePriceError ?: stringResource(R.string.car_purchase_price_hint))
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             
@@ -230,7 +244,7 @@ fun AddCarScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Установлено ГБО (газовое оборудование)",
+                    text = stringResource(R.string.car_has_gas_equipment),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
@@ -331,7 +345,7 @@ fun AddCarScreen(
             
             // Optional fields section
             Text(
-                text = "Дополнительная информация",
+                text = stringResource(R.string.car_additional_info),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -361,7 +375,7 @@ fun AddCarScreen(
             OutlinedTextField(
                 value = state.vin,
                 onValueChange = viewModel::updateVin,
-                label = { Text("VIN код") },
+                label = { Text(stringResource(R.string.car_vin)) },
                 modifier = Modifier.fillMaxWidth()
             )
             
@@ -565,7 +579,7 @@ fun AddCarScreen(
             
             if (Attachments.images(state.photosPaths).isNotEmpty()) {
                 Text(
-                    text = "Нажмите на фото, чтобы сделать его основным",
+                    text = stringResource(R.string.car_main_photo_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -577,7 +591,7 @@ fun AddCarScreen(
             OutlinedTextField(
                 value = state.notes,
                 onValueChange = viewModel::updateNotes,
-                label = { Text("Заметки") },
+                label = { Text(stringResource(R.string.car_notes)) },
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -593,7 +607,7 @@ fun AddCarScreen(
             
             // Save button
             Button(
-                onClick = viewModel::saveCar,
+                onClick = { viewModel.saveCar() },
                 enabled = !state.isSaving,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -604,8 +618,8 @@ fun AddCarScreen(
                     )
                 } else {
                     Text(
-                        if (state.carId != null) "Сохранить изменения" 
-                        else "Сохранить"
+                        if (state.carId != null) stringResource(R.string.save_changes)
+                        else stringResource(R.string.save)
                     )
                 }
             }
@@ -613,5 +627,42 @@ fun AddCarScreen(
             Spacer(modifier = Modifier.height(32.dp))
             }
         }
+    }
+
+    // Пробег в карточке уменьшили — то же предупреждение, что при ручном обновлении пробега
+    state.lowerMileageConfirmation?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissLowerMileageConfirmation() },
+            title = { Text(stringResource(R.string.lower_mileage_dialog_title)) },
+            text = {
+                Text(
+                    if (confirmation.affectedRecordsCount > 0) {
+                        stringResource(
+                            R.string.lower_mileage_dialog_message_records,
+                            confirmation.newMileage,
+                            confirmation.currentMileage,
+                            confirmation.maxRecordedMileage,
+                            confirmation.affectedRecordsCount
+                        )
+                    } else {
+                        stringResource(
+                            R.string.lower_mileage_dialog_message,
+                            confirmation.newMileage,
+                            confirmation.currentMileage
+                        )
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.confirmLowerMileage() }) {
+                    Text(stringResource(R.string.lower_mileage_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissLowerMileageConfirmation() }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }

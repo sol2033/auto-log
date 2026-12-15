@@ -348,7 +348,7 @@ private fun PartCard(
                         "REPAIR" -> {
                             AssistChip(
                                 onClick = {},
-                                label = { Text("Ремонт") },
+                                label = { Text(stringResource(R.string.maintenance_type_repair)) },
                                 colors = AssistChipDefaults.assistChipColors(
                                     containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
                                     labelColor = MaterialTheme.colorScheme.onErrorContainer
@@ -358,7 +358,7 @@ private fun PartCard(
                         "MODIFICATION" -> {
                             AssistChip(
                                 onClick = {},
-                                label = { Text("Тюнинг") },
+                                label = { Text(stringResource(R.string.maintenance_type_modification)) },
                                 colors = AssistChipDefaults.assistChipColors(
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                                     labelColor = MaterialTheme.colorScheme.onSecondaryContainer

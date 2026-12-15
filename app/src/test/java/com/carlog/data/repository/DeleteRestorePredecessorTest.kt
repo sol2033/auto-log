@@ -53,7 +53,7 @@ class DeleteRestorePredecessorTest {
 
     @Test
     fun `план удаления ТО называет число расходников и кого можно вернуть`() = runTest {
-        val plan = BreakdownRepository(breakdownDao, consumableDao).deletePlan(maintenance)
+        val plan = BreakdownRepository(breakdownDao, consumableDao, ImmediateTransaction).deletePlan(maintenance)
 
         assertEquals(1, plan.removedCount)
         assertEquals(listOf(1L), plan.restorable.map { it.predecessor.id })
@@ -61,7 +61,7 @@ class DeleteRestorePredecessorTest {
 
     @Test
     fun `удаление ТО с возвратом делает предыдущее масло текущим`() = runTest {
-        BreakdownRepository(breakdownDao, consumableDao).deleteBreakdown(maintenance, restorePredecessors = true)
+        BreakdownRepository(breakdownDao, consumableDao, ImmediateTransaction).deleteBreakdown(maintenance, restorePredecessors = true)
 
         coVerify { consumableDao.deleteConsumablesByIds(listOf(2L)) }
         coVerify {
@@ -74,7 +74,7 @@ class DeleteRestorePredecessorTest {
 
     @Test
     fun `удаление ТО без возврата оставляет категорию пустой`() = runTest {
-        BreakdownRepository(breakdownDao, consumableDao).deleteBreakdown(maintenance, restorePredecessors = false)
+        BreakdownRepository(breakdownDao, consumableDao, ImmediateTransaction).deleteBreakdown(maintenance, restorePredecessors = false)
 
         coVerify { consumableDao.deleteConsumablesByIds(listOf(2L)) }
         coVerify(exactly = 0) { consumableDao.updateConsumable(any()) }
@@ -94,5 +94,23 @@ class DeleteRestorePredecessorTest {
 
         coVerify { consumableDao.deleteConsumable(newOil) }
         coVerify(exactly = 0) { consumableDao.updateConsumable(any()) }
+    }
+
+    /** Сбой посередине удаления: транзакция откатывается, фото события остаются на месте */
+    @Test
+    fun `сбой удаления ТО не удаляет его фото`() = runTest {
+        val photo = java.io.File.createTempFile("event", ".jpg").apply { deleteOnExit() }
+        io.mockk.coEvery { breakdownDao.deleteBreakdown(any()) } throws IllegalStateException("database is locked")
+        val failing = object : com.carlog.data.local.DbTransaction {
+            override suspend fun <R> run(block: suspend () -> R): R = block()
+        }
+
+        val result = runCatching {
+            BreakdownRepository(breakdownDao, consumableDao, failing)
+                .deleteBreakdown(maintenance.copy(photosPaths = listOf(photo.absolutePath)))
+        }
+
+        assertEquals(true, result.isFailure)
+        assertEquals("фото не удалено, пока запись в базе", true, photo.exists())
     }
 }

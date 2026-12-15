@@ -61,6 +61,37 @@ class CarRepositoryMileageTest {
         coVerify { carDao.updateMileage(1, 98_000, any()) }
     }
 
+    /** Исправили опечатку в пробеге записи: 150 000 → 15 000. Раньше машина оставалась на 150 000 */
+    @Test
+    fun `уменьшение пробега записи пересчитывает пробег машины`() = runTest {
+        coEvery { carDao.getCarByIdOnce(1) } returns car.copy(currentMileage = 150_000)
+        // После сохранения правки максимум по записям — 98 000 (сама запись теперь 15 000)
+        coEvery { refuelingDao.getMaxMileage(1) } returns 98_000
+
+        repository.updateCarMileageAfterEdit(1, oldMileage = 150_000, newMileage = 15_000)
+
+        coVerify { carDao.updateMileage(1, 98_000, any()) }
+    }
+
+    @Test
+    fun `правка записи с ростом пробега только поднимает пробег`() = runTest {
+        coEvery { carDao.getCarByIdOnce(1) } returns car
+
+        repository.updateCarMileageAfterEdit(1, oldMileage = 99_000, newMileage = 101_000)
+
+        coVerify(exactly = 1) { carDao.updateMileage(1, 101_000, any()) }
+        coVerify(exactly = 0) { refuelingDao.getMaxMileage(any()) }
+    }
+
+    @Test
+    fun `уменьшение пробега не максимальной записи пробег машины не трогает`() = runTest {
+        coEvery { carDao.getCarByIdOnce(1) } returns car
+
+        repository.updateCarMileageAfterEdit(1, oldMileage = 80_000, newMileage = 70_000)
+
+        coVerify(exactly = 0) { carDao.updateMileage(any(), any(), any()) }
+    }
+
     @Test
     fun `синхронизация при запуске поднимает пробег до долива`() = runTest {
         coEvery { carDao.getAllCarsOnce() } returns listOf(car.copy(currentMileage = 90_000))
