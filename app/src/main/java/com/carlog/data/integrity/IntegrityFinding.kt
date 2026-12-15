@@ -53,12 +53,15 @@ sealed interface IntegrityFinding {
         val linkedPartsSum: Double
     ) : IntegrityFinding
 
-    /** Стоимость запчастей обслуживания разошлась с суммой привязанных к нему запчастей */
+    /**
+     * Стоимость запчастей обслуживания разошлась с суммой его позиций — привязанных запчастей
+     * и расходников (с 1.2.4 `partsCost` складывается из обоих)
+     */
     data class BreakdownCostMismatch(
         override val id: String,
         override val carLabel: String,
         val breakdown: Breakdown,
-        val linkedPartsSum: Double
+        val positionsSum: Double
     ) : IntegrityFinding
 
     /** Без даты и пробега покупки средний пробег в день считается от даты создания записи */

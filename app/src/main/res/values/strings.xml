@@ -99,7 +99,7 @@
     <string name="data_check_service_cost_hint">Если работ не было — оставьте пустым</string>
     <string name="data_check_apply_repair_cost">Проставить %1$.2f ₽</string>
     <string name="data_check_cost_mismatch_title">Стоимость запчастей разошлась</string>
-    <string name="data_check_cost_mismatch_body">«%1$s»: в записи указано %2$.2f ₽, сумма привязанных запчастей — %3$.2f ₽.</string>
+    <string name="data_check_cost_mismatch_body">«%1$s»: в записи указано %2$.2f ₽, сумма привязанных запчастей и расходников — %3$.2f ₽.</string>
     <string name="data_check_align_cost">Привести к %1$.2f ₽</string>
     <string name="data_check_purchase_title">Не указана покупка автомобиля</string>
     <string name="data_check_purchase_body">Без даты и пробега покупки средний пробег в день считается от даты создания записи и может быть неточным.</string>

@@ -993,7 +993,10 @@ class AddBreakdownViewModel @Inject constructor(
                     // Запчасти, убранные из списка (или весь список — при переходе на общую сумму),
                     // больше не относятся к записи и удаляются из модуля «Запчасти»
                     currentState.originalPartIds.filterNot { addedPartIds.contains(it) }.forEach { partId ->
-                        partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
+                        // Фото — не здесь: при откате транзакции они ещё нужны. Их удалит чистка
+                        // сирот после фиксации (они в «затронутых» и больше никем не заняты)
+                        partRepository.getPartById(partId).firstOrNull()
+                            ?.let { partRepository.deletePart(it, deleteFiles = false) }
                     }
 
                     if (currentState.breakdownId != null && currentState.originalBreakdown != null) {

@@ -99,7 +99,10 @@ abstract class BaseBackupWorker(
 
         return backupResult.fold(
             onSuccess = { info ->
-                prefs.edit().putLong(BackupPrefs.KEY_LAST_BACKUP, System.currentTimeMillis()).apply()
+                // Момент снимка, а не конца заливки: правка, внесённая пока шла заливка,
+                // в копию не попала, и догоняющий бэкап должен считать её несохранённой
+                val savedUpTo = BackupCatchUpPolicy.savedUpTo(info.snapshotTakenAt, System.currentTimeMillis())
+                prefs.edit().putLong(BackupPrefs.KEY_LAST_BACKUP, savedUpTo).apply()
                 backupLogStore.record(
                     BackupLogEntry(
                         timestamp = System.currentTimeMillis(),

@@ -37,6 +37,16 @@ object BackupCatchUpPolicy {
         // Свежую правку доверяем обычному автобэкапу — он уже запланирован
         return now - lastDataChange >= minAgeMs
     }
+
+    /**
+     * Что записать как «последняя копия» после успешного бэкапа: момент снимка базы,
+     * а не конец заливки. Правка, внесённая пока шла заливка, в копию не попала —
+     * с отметкой «конец заливки» [shouldRun] счёл бы её сохранённой.
+     *
+     * @param snapshotTakenAt момент снимка (0 — неизвестен, тогда [completedAt])
+     */
+    fun savedUpTo(snapshotTakenAt: Long, completedAt: Long): Long =
+        snapshotTakenAt.takeIf { it > 0 } ?: completedAt
 }
 
 /**

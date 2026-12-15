@@ -86,7 +86,8 @@ class DataIntegrityCheckerTest {
         partsCost: Double = 5_000.0,
         installedPartIds: List<Long>? = null,
         date: Long = 1_000,
-        mileage: Int = 80_000
+        mileage: Int = 80_000,
+        linkedConsumableIds: List<Long>? = null
     ) = Breakdown(
         id = id,
         carId = 1,
@@ -96,6 +97,7 @@ class DataIntegrityCheckerTest {
         breakdownMileage = mileage,
         maintenanceType = "REPAIR",
         installedPartIds = installedPartIds,
+        linkedConsumableIds = linkedConsumableIds,
         partsCost = partsCost,
         totalCost = partsCost
     )
@@ -238,7 +240,7 @@ class DataIntegrityCheckerTest {
         val findings = checker.scan().filterIsInstance<IntegrityFinding.BreakdownCostMismatch>()
 
         assertEquals(1, findings.size)
-        assertEquals(5_000.0, findings.first().linkedPartsSum, 0.01)
+        assertEquals(5_000.0, findings.first().positionsSum, 0.01)
     }
 
     @Test
@@ -248,6 +250,81 @@ class DataIntegrityCheckerTest {
             flowOf(listOf(breakdown(20, partsCost = 5_000.0, installedPartIds = listOf(10))))
 
         assertTrue(checker.scan().filterIsInstance<IntegrityFinding.BreakdownCostMismatch>().isEmpty())
+    }
+
+    // Событие «ТО + ремонт»: partsCost = расходники + запчасти (с 1.2.4)
+
+    private suspend fun mismatches() =
+        checker.scan().filterIsInstance<IntegrityFinding.BreakdownCostMismatch>()
+
+    @Test
+    fun `ТО с расходниками и запчастями при сошедшейся стоимости не находка`() = runTest {
+        every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, price = 5_000.0)))
+        every { consumableDao.getConsumablesByCarId(1) } returns flowOf(
+            listOf(consumable(60, "Масло в двигателе", isActive = true, linkedMaintenanceId = 20, cost = 3_000.0))
+        )
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(
+            listOf(breakdown(20, partsCost = 8_000.0, installedPartIds = listOf(10), linkedConsumableIds = listOf(60)))
+        )
+
+        // До правки сверялись только запчасти: 5 000 против 8 000 — ложная находка,
+        // а «привести к 5 000» вычёркивало из события стоимость масла
+        assertTrue(mismatches().isEmpty())
+    }
+
+    @Test
+    fun `цену расходника события подняли на его экране — находка с суммой позиций`() = runTest {
+        every { partDao.getPartsByCarId(1) } returns flowOf(listOf(part(10, price = 5_000.0)))
+        every { consumableDao.getConsumablesByCarId(1) } returns flowOf(
+            listOf(consumable(60, "Масло в двигателе", isActive = true, linkedMaintenanceId = 20, cost = 4_000.0))
+        )
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(
+            listOf(breakdown(20, partsCost = 8_000.0, installedPartIds = listOf(10), linkedConsumableIds = listOf(60)))
+        )
+
+        val findings = mismatches()
+        assertEquals(1, findings.size)
+        assertEquals(9_000.0, findings.first().positionsSum, 0.01)
+    }
+
+    @Test
+    fun `ТО только с расходниками и ценой выше стоимости события — находка`() = runTest {
+        every { consumableDao.getConsumablesByCarId(1) } returns flowOf(
+            listOf(consumable(60, "Масло в двигателе", isActive = true, linkedMaintenanceId = 20, cost = 6_000.0))
+        )
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(
+            listOf(breakdown(20, partsCost = 5_000.0, linkedConsumableIds = listOf(60)))
+        )
+
+        val findings = mismatches()
+        assertEquals(1, findings.size)
+        assertEquals(6_000.0, findings.first().positionsSum, 0.01)
+    }
+
+    @Test
+    fun `ТО с расходниками и запчастями одной суммой поверх — не находка`() = runTest {
+        // 3 000 масло + 2 000 «одной суммой»: сумма сверх расходников законна, по позициям её не видно
+        every { consumableDao.getConsumablesByCarId(1) } returns flowOf(
+            listOf(consumable(60, "Масло в двигателе", isActive = true, linkedMaintenanceId = 20, cost = 3_000.0))
+        )
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(
+            listOf(breakdown(20, partsCost = 5_000.0, linkedConsumableIds = listOf(60)))
+        )
+
+        assertTrue(mismatches().isEmpty())
+    }
+
+    @Test
+    fun `привести стоимость — сумма позиций и работы остаются`() = runTest {
+        val event = breakdown(20, partsCost = 8_000.0, installedPartIds = listOf(10), linkedConsumableIds = listOf(60))
+            .copy(serviceCost = 1_500.0, totalCost = 9_500.0)
+        every { breakdownDao.getBreakdownById(20) } returns flowOf(event)
+
+        checker.alignBreakdownPartsCost(20, 9_000.0)
+
+        coVerify {
+            breakdownDao.updateBreakdown(match { it.id == 20L && it.partsCost == 9_000.0 && it.totalCost == 10_500.0 })
+        }
     }
 
     @Test

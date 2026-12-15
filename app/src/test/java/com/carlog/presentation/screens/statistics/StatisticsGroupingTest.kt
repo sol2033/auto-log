@@ -188,6 +188,54 @@ class StatisticsGroupingTest {
         assertEquals(null, statistics.general)
     }
 
+    // --- Расходник события с датой или пробегом вне фильтра ---
+
+    private fun maintenanceWithOil(oilDate: LocalDate, oilMileage: Int = 90_000): Pair<Breakdown, Consumable> {
+        val event = Breakdown(
+            id = 8, carId = 1, title = "ТО", description = "",
+            breakdownDate = at(LocalDate.of(2026, 5, 31)), breakdownMileage = 90_000,
+            maintenanceType = "REPAIR", linkedConsumableIds = listOf(80), partsCost = 5_000.0, totalCost = 5_000.0
+        )
+        // Дату или пробег масла поправили на его собственном экране
+        val oil = Consumable(
+            id = 80, carId = 1, category = "Масло в двигателе", manufacturer = null, articleNumber = null,
+            installationMileage = oilMileage, installationDate = at(oilDate), replacementMileage = null,
+            replacementDate = null, cost = 5_000.0, isInstalledAtService = false, serviceCost = null,
+            volume = null, replacementIntervalMileage = null, replacementIntervalDays = null,
+            isActive = true, notes = null, linkedMaintenanceId = 8, createdAt = 0, updatedAt = 0
+        )
+        return event to oil
+    }
+
+    @Test
+    fun `расходник события с уехавшей датой остаётся в ТО события`() {
+        val (event, oil) = maintenanceWithOil(oilDate = LocalDate.of(2026, 6, 2))
+        val src = source(breakdowns = listOf(event), consumables = listOf(oil))
+
+        val may = StatisticsCalculator.calculate(
+            src, query(LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31), StatisticsGrouping.BY_DATE)
+        ).general!!
+        // До правки за май было «Ремонты 5000»: расходник июня в состав события не попадал
+        assertEquals(listOf("ТО" to 5_000.0), may.costDistribution.map { it.category to it.amount })
+
+        // В июне денег нет: привязанный расходник учтён в стоимости майского события
+        val june = StatisticsCalculator.calculate(
+            src, query(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30), StatisticsGrouping.BY_DATE)
+        ).general!!
+        assertEquals(0.0, june.totalCost, 0.001)
+    }
+
+    @Test
+    fun `расходник события вне фильтра пробега остаётся в ТО события`() {
+        val (event, oil) = maintenanceWithOil(oilDate = LocalDate.of(2026, 5, 31), oilMileage = 80_000)
+        val statistics = StatisticsCalculator.calculate(
+            source(breakdowns = listOf(event), consumables = listOf(oil)),
+            query(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), StatisticsGrouping.BY_MONTH_YEAR)
+                .copy(mileageFilter = MileageFilter.CustomRange(85_000, 95_000))
+        ).general!!
+        assertEquals(listOf("ТО" to 5_000.0), statistics.costDistribution.map { it.category to it.amount })
+    }
+
     // --- Язык подписей ---
 
     @Test

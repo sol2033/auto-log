@@ -99,7 +99,7 @@ Oil consumption: the engine oil screen has a \"Top up oil\" button, and on repla
     <string name="data_check_service_cost_hint">Leave empty if there was no labor</string>
     <string name="data_check_apply_repair_cost">Set %1$.2f ₽</string>
     <string name="data_check_cost_mismatch_title">Parts cost does not match</string>
-    <string name="data_check_cost_mismatch_body">"%1$s": the record says %2$.2f ₽, linked parts add up to %3$.2f ₽.</string>
+    <string name="data_check_cost_mismatch_body">"%1$s": the record says %2$.2f ₽, linked parts and consumables add up to %3$.2f ₽.</string>
     <string name="data_check_align_cost">Set to %1$.2f ₽</string>
     <string name="data_check_purchase_title">Purchase details are missing</string>
     <string name="data_check_purchase_body">Without the purchase date and mileage the average km per day is counted from the record creation date and may be inaccurate.</string>

@@ -54,7 +54,7 @@ class DataIntegrityChecker @Inject constructor(
         val findings = mutableListOf<IntegrityFinding>()
         findings += unlinkedParts(label, parts, breakdowns, accidents)
         findings += accidentsWithoutRepairCost(label, accidents, parts)
-        findings += breakdownCostMismatches(label, breakdowns, parts)
+        findings += breakdownCostMismatches(label, breakdowns, parts, consumables)
         findings += carWithoutPurchaseInfo(label, car)
         findings += duplicateActiveConsumables(label, consumables)
         findings += staleActiveConsumables(label, consumables)
@@ -137,22 +137,44 @@ class DataIntegrityChecker @Inject constructor(
         )
     }
 
+    /**
+     * Стоимость запчастей события разошлась с его позициями.
+     *
+     * Позиции — это и запчасти, и расходники: с 1.2.4 `partsCost` события = расходники + запчасти.
+     * Раньше сверялись только запчасти, и у события «ТО + ремонт» находка была ложной, а кнопка
+     * «привести» вычёркивала из стоимости события все его расходники. Расходники же не сверялись
+     * вовсе — цену, поправленную на экране расходника, найти было нечем (1.5.0).
+     *
+     * - Со списком запчастей форма сохраняет ровно сумму позиций — любое отличие и есть расхождение.
+     * - Без списка запчастей сверх расходников законно лежит сумма «одной суммой» (её не видно
+     *   по позициям), поэтому расхождение — только когда стоимость **меньше** расходников.
+     */
     private fun breakdownCostMismatches(
         carLabel: String,
         breakdowns: List<Breakdown>,
-        parts: List<Part>
+        parts: List<Part>,
+        consumables: List<Consumable>
     ): List<IntegrityFinding> = breakdowns.mapNotNull { breakdown ->
-        val linkedIds = breakdown.installedPartIds.orEmpty()
-        if (linkedIds.isEmpty()) return@mapNotNull null
+        val partIds = breakdown.installedPartIds.orEmpty()
+        val consumableIds = breakdown.linkedConsumableIds.orEmpty()
+        if (partIds.isEmpty() && consumableIds.isEmpty()) return@mapNotNull null
 
-        val sum = parts.filter { linkedIds.contains(it.id) }.sumOf { it.price }
-        if (abs(sum - breakdown.partsCost) <= MONEY_TOLERANCE) return@mapNotNull null
+        val partsSum = parts.filter { partIds.contains(it.id) }.sumOf { it.price }
+        val consumablesSum = consumables.filter { consumableIds.contains(it.id) }.sumOf { it.cost ?: 0.0 }
+        val positionsSum = partsSum + consumablesSum
+
+        val mismatch = if (partIds.isNotEmpty()) {
+            abs(positionsSum - breakdown.partsCost) > MONEY_TOLERANCE
+        } else {
+            breakdown.partsCost < positionsSum - MONEY_TOLERANCE
+        }
+        if (!mismatch) return@mapNotNull null
 
         IntegrityFinding.BreakdownCostMismatch(
             id = "breakdown_cost_${breakdown.id}",
             carLabel = carLabel,
             breakdown = breakdown,
-            linkedPartsSum = sum
+            positionsSum = positionsSum
         )
     }
 
@@ -251,7 +273,7 @@ class DataIntegrityChecker @Inject constructor(
         )
     }
 
-    /** Приводит стоимость запчастей обслуживания к сумме привязанных к нему запчастей */
+    /** Приводит стоимость запчастей обслуживания к сумме его позиций: запчастей и расходников */
     suspend fun alignBreakdownPartsCost(breakdownId: Long, partsSum: Double) {
         val breakdown = breakdownDao.getBreakdownById(breakdownId).firstOrNull() ?: return
         breakdownDao.updateBreakdown(

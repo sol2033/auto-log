@@ -17,6 +17,7 @@ import com.carlog.presentation.components.referencedEventPhotos
 import com.carlog.util.FileHelper
 import com.carlog.util.toMileageOrNull
 import com.carlog.util.toDecimalOrNull
+import com.carlog.util.toMoneyInput
 import com.carlog.util.moneyInputError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,10 +154,13 @@ class AddAccidentViewModel @Inject constructor(
                     }
                     val linkedPartPhotos = linkedParts.flatMap { it.photosPaths ?: emptyList() }.toSet()
                     // Стоимость работ отдельно не хранится — она входит в repairCost
-                    // вместе с запчастями, поэтому выделяем её обратно вычитанием
+                    // вместе с запчастями, поэтому выделяем её обратно вычитанием.
+                    // Остаток меньше копейки — хвост двоичной арифметики, а не работы
                     val partsSum = addedParts.sumOf { it.price }
-                    val serviceCost = accident.repairCost?.minus(partsSum)?.takeIf { it > 0.0 }
+                    val serviceCost = accident.repairCost?.minus(partsSum)?.takeIf { it >= 0.005 }
 
+                    // Суммы — через toMoneyInput: Double.toString() давал в полях «1.2E7»
+                    // у крупных выплат и «2800.2000000000003» у работ, выделенных вычитанием
                     _state.value = AddAccidentState(
                         carId = accident.carId,
                         accidentId = accident.id,
@@ -167,26 +171,26 @@ class AddAccidentViewModel @Inject constructor(
                         severity = accident.severity,
                         isUserAtFault = accident.isUserAtFault,
                         hasOsagoPayout = accident.osagoPayout != null,
-                        osagoPayout = accident.osagoPayout?.toString() ?: "",
+                        osagoPayout = accident.osagoPayout?.toMoneyInput() ?: "",
                         hasKaskoPayout = accident.kaskoPayout != null,
-                        kaskoPayout = accident.kaskoPayout?.toString() ?: "",
+                        kaskoPayout = accident.kaskoPayout?.toMoneyInput() ?: "",
                         hasCulpritPayout = accident.culpritPayout != null,
-                        culpritPayout = accident.culpritPayout?.toString() ?: "",
+                        culpritPayout = accident.culpritPayout?.toMoneyInput() ?: "",
                         // У записей, заведённых до появления поля, здесь null — форма
                         // открывается с пустой галочкой, и дозаполнить можно в любой момент
                         hasCompensationPaid = accident.compensationPaid != null,
-                        compensationPaid = accident.compensationPaid?.toString() ?: "",
+                        compensationPaid = accident.compensationPaid?.toMoneyInput() ?: "",
                         // Режим решают загруженные позиции, а не ссылки на них: повисшая
                         // ссылка (запчасть удалили в её модуле) открывала форму со списком,
                         // в котором пусто. Деньги при этом не теряются — сохранённая
                         // стоимость ремонта уже разобрана в totalRepairCost ниже
                         usePartsForRepair = addedParts.isNotEmpty(),
                         addedParts = addedParts,
-                        serviceCost = serviceCost?.toString() ?: "",
+                        serviceCost = serviceCost?.toMoneyInput() ?: "",
                         originalPartIds = linkedParts.map { it.id },
                         originalPartPhotos = linkedPartPhotos,
                         touchedPartPhotos = linkedPartPhotos,
-                        totalRepairCost = accident.repairCost?.toString() ?: "",
+                        totalRepairCost = accident.repairCost?.toMoneyInput() ?: "",
                         photosPaths = accident.photosPaths ?: emptyList(),
                         documentPath = accident.documentPath,
                         originalDocumentPath = accident.documentPath,
@@ -513,7 +517,10 @@ class AddAccidentViewModel @Inject constructor(
                     // больше не относятся к ДТП и удаляются из модуля «Запчасти»
                     val keptPartIds = installedPartIds?.toSet() ?: emptySet()
                     currentState.originalPartIds.filterNot { keptPartIds.contains(it) }.forEach { partId ->
-                        partRepository.getPartById(partId).firstOrNull()?.let { partRepository.deletePart(it) }
+                        // Фото — не здесь: при откате транзакции они ещё нужны. Их удалит чистка
+                        // сирот после фиксации (они в «затронутых» и больше никем не заняты)
+                        partRepository.getPartById(partId).firstOrNull()
+                            ?.let { partRepository.deletePart(it, deleteFiles = false) }
                     }
 
                     val accident = Accident(

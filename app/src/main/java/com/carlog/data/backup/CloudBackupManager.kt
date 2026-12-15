@@ -95,10 +95,6 @@ class CloudBackupManager @Inject constructor(
                 // Подбираем архивы, брошенные прошлыми неудачными попытками
                 cleanStaleTempFiles()
 
-                // Сбрасываем WAL в основной файл БД: Room работает в режиме WAL, и без
-                // checkpoint последние транзакции лежат в car_log_database-wal и не попали бы в архив
-                checkpointDatabase()
-
                 api.ensureFolderExists()
 
                 // 1. Медиа: заливаем только то, чего на Диске ещё нет
@@ -109,6 +105,14 @@ class CloudBackupManager @Inject constructor(
                 onProgress(BackupProgress.UploadingSnapshot)
                 val manifest = BackupManifest(localMedia.keys.sorted())
                 tempZipFile = File(context.cacheDir, backupFileName)
+                // Сбрасываем WAL в основной файл БД прямо перед снятием копии: Room работает
+                // в режиме WAL, и без checkpoint последние транзакции лежат в -wal и в архив
+                // не попадают. Раньше checkpoint стоял до заливки медиа, которая идёт минутами,
+                // и всё, что внесли за это время, в копию не попадало, хотя копия считалась
+                // свежее этих правок. Время снимка берём до checkpoint: правка, пришедшая
+                // между ними, считается несохранённой — догоняющий бэкап её не пропустит
+                val snapshotTakenAt = System.currentTimeMillis()
+                checkpointDatabase()
                 createSnapshotArchive(tempZipFile, manifest)
                 val backupSize = tempZipFile.length()
 
@@ -136,7 +140,8 @@ class CloudBackupManager @Inject constructor(
                         remotePath = "${YandexDiskApi.BACKUP_FOLDER_PATH}/$backupFileName",
                         timestamp = System.currentTimeMillis(),
                         size = backupSize,
-                        uploadedMediaCount = uploadedCount
+                        uploadedMediaCount = uploadedCount,
+                        snapshotTakenAt = snapshotTakenAt
                     )
                 )
             } catch (e: CancellationException) {
@@ -501,5 +506,10 @@ data class BackupInfo(
     val timestamp: Long,
     val size: Long,
     /** Сколько медиафайлов реально уехало в этот раз — для журнала бэкапов */
-    val uploadedMediaCount: Int = 0
+    val uploadedMediaCount: Int = 0,
+    /**
+     * Состояние базы на какой момент попало в копию (0 — неизвестно). Правки позже этого
+     * момента в копии нет, даже если заливка закончилась после них
+     */
+    val snapshotTakenAt: Long = 0L
 )

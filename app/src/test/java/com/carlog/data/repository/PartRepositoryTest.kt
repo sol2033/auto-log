@@ -139,6 +139,31 @@ class PartRepositoryTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    @Test
+    fun `удаление с экрана запчасти удаляет и её фото`() = runTest {
+        val photo = folder.newFile("IMG_delete.jpg")
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(emptyList())
+        every { accidentDao.getAccidentsByCarId(1) } returns flowOf(emptyList())
+
+        repository.deletePart(part.copy(photosPaths = listOf(photo.path)))
+
+        assertTrue("фото удалённой запчасти не должно оставаться в хранилище", !photo.exists())
+    }
+
+    @Test
+    fun `удаление внутри транзакции формы фото не трогает`() = runTest {
+        // Форма события удаляет убранные запчасти в транзакции: при откате запись вернётся,
+        // и её фото должны остаться на месте — файлы чистит сама форма после фиксации
+        val photo = folder.newFile("IMG_keep.jpg")
+        every { breakdownDao.getBreakdownsByCarId(1) } returns flowOf(emptyList())
+        every { accidentDao.getAccidentsByCarId(1) } returns flowOf(emptyList())
+
+        repository.deletePart(part.copy(photosPaths = listOf(photo.path)), deleteFiles = false)
+
+        assertTrue(photo.exists())
+        coVerify { partDao.deletePart(any()) }
+    }
+
     private val pair = part.copy(price = 3_000.0, quantity = 2)
 
     @Test

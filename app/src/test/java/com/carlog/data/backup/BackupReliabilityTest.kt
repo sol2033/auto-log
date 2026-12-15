@@ -371,6 +371,32 @@ class BackupCatchUpPolicyTest {
     }
 
     @Test
+    fun `правка во время заливки не считается сохранённой`() {
+        // Снимок базы снят в 10:00, заливка медиа закончилась в 10:20, правка — в 10:10
+        val snapshot = long_ago
+        val change = snapshot + TimeUnit.MINUTES.toMillis(10)
+        val completed = snapshot + TimeUnit.MINUTES.toMillis(20)
+        val lastBackup = BackupCatchUpPolicy.savedUpTo(snapshotTakenAt = snapshot, completedAt = completed)
+
+        assertEquals(snapshot, lastBackup)
+        // До правки отметкой был конец заливки, и правка 10:10 считалась уже сохранённой
+        assertTrue(
+            BackupCatchUpPolicy.shouldRun(
+                autoBackupEnabled = true,
+                isConnected = true,
+                lastDataChange = change,
+                lastBackup = lastBackup,
+                now = now
+            )
+        )
+    }
+
+    @Test
+    fun `без момента снимка отметка — конец заливки`() {
+        assertEquals(now, BackupCatchUpPolicy.savedUpTo(snapshotTakenAt = 0, completedAt = now))
+    }
+
+    @Test
     fun `первая копия при непустых данных всё же делается`() {
         // lastBackup == 0: копий ещё не было, а данные уже вносили
         assertTrue(
