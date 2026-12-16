@@ -22,6 +22,7 @@ import com.carlog.util.DateUtils
 import com.carlog.util.PickerDates
 import com.carlog.util.formatCurrency
 import java.time.format.DateTimeFormatter
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 private val valuationDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
@@ -258,6 +259,7 @@ private fun MoneyField(
         isError = error != null,
         supportingText = (error ?: supporting)?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = MoneyVisualTransformation,
         singleLine = true,
         modifier = modifier
     )

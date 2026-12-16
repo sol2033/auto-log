@@ -22,6 +22,7 @@ import com.carlog.presentation.components.NameSuggestionChips
 import com.carlog.domain.model.FuelConsumptionCalculator
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 // Функция для локализации типов топлива
 @Composable
@@ -266,6 +267,7 @@ fun AddRefuelingScreen(
                 onValueChange = viewModel::onPricePerLiterChanged,
                 label = { Text(stringResource(R.string.refueling_price_per_unit_label, unit)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 isError = pricePerLiterError != null,
@@ -286,6 +288,7 @@ fun AddRefuelingScreen(
                 onValueChange = viewModel::onTotalCostChanged,
                 label = { Text(stringResource(R.string.total_cost_rub)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = pricePerLiter.isEmpty(),

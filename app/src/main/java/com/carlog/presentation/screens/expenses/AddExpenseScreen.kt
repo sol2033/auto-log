@@ -21,6 +21,7 @@ import com.carlog.presentation.components.NameSuggestionChips
 import com.carlog.domain.model.ExpenseCategories
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -181,6 +182,7 @@ fun AddExpenseScreen(
                 onValueChange = { viewModel.updateCost(it) },
                 label = { Text(stringResource(R.string.expense_cost)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 isError = costError != null,

@@ -18,7 +18,14 @@ class LadogaConnectActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (!LadogaCaller.isTrusted(this, callingPackage)) { finish(); return }
+        if (!LadogaCaller.isTrusted(this, callingPackage)) {
+            // Окно прозрачное: молчаливый finish() выглядел как «ничего не происходит».
+            // Данных тут нет — сообщение и код причины ничего не раскрывают.
+            setResult(RESULT_CANCELED, Intent().putExtra(LadogaCaller.EXTRA_REFUSAL, LadogaCaller.REFUSAL_UNTRUSTED))
+            show(AlertDialog.Builder(this).setMessage(R.string.ladoga_untrusted_caller)
+                .setPositiveButton(android.R.string.ok) { _, _ -> finish() })
+            return
+        }
         val access = LadogaAccess(applicationContext)
         LadogaData.io.execute {
             try {

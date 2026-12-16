@@ -50,10 +50,7 @@ fun GeneralStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_cost_distribution),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_cost_distribution), R.string.stats_help_cost_distribution)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     SimplePieChart(
@@ -78,10 +75,7 @@ fun GeneralStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_cost_trend),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_cost_trend), R.string.stats_help_cost_trend)
                     
                     val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                     if (dateRange.isNotEmpty()) {
@@ -115,10 +109,7 @@ fun GeneralStatisticsTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.stats_key_metrics),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                StatTitle(stringResource(R.string.stats_key_metrics), R.string.stats_help_general_metrics)
                 
                 MetricRow(
                     label = stringResource(R.string.stats_total_costs),

@@ -117,6 +117,10 @@ class StatisticsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setRepairsScope(carId, scope) }
     }
 
+    fun setUpkeepCategoryIncluded(category: CostCategory, included: Boolean) {
+        viewModelScope.launch { appPreferences.setUpkeepCategoryIncluded(carId, category, included) }
+    }
+
     fun setRepairsChartMode(mode: RepairsChartMode) {
         _uiState.value = _uiState.value.copy(repairsChartMode = mode)
         rebuildRepairsChart()

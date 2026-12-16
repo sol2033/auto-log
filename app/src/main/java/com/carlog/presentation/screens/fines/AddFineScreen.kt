@@ -21,6 +21,7 @@ import com.carlog.domain.model.FineViolationTypes
 import com.carlog.presentation.components.AttachmentsPicker
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +104,7 @@ fun AddFineScreen(
                 onValueChange = viewModel::updateAmount,
                 label = { Text(stringResource(R.string.fine_amount)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 isError = amountError != null,
@@ -229,6 +231,7 @@ fun AddFineScreen(
                     onValueChange = viewModel::updatePaidAmount,
                     label = { Text(stringResource(R.string.fine_paid_amount)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = MoneyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     isError = paidAmountError != null,

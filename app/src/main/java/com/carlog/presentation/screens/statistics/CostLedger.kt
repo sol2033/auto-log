@@ -4,19 +4,6 @@ import com.carlog.domain.model.*
 import com.carlog.util.DateUtils
 import java.time.LocalDate
 
-/**
- * Категория расхода — те же десять, что на круговой диаграмме вкладки «Общая» (§5 бизнес-логики).
- */
-enum class CostCategory {
-    MAINTENANCE, REPAIRS, MODIFICATIONS, SERVICES, FUEL, OTHER, DOCUMENTS, FINES, TOLLS, ACCIDENTS;
-
-    /**
-     * Входит ли в стоимость эксплуатации — как в «стоимости за км»: без ДТП, штрафов
-     * и платных дорог (ни один из них не отражает износ машины пробегом).
-     */
-    val isRunningCost: Boolean get() = this != ACCIDENTS && this != FINES && this != TOLLS
-}
-
 internal fun CostCategory.label(labels: StatisticsLabels): String = when (this) {
     CostCategory.MAINTENANCE -> labels.maintenance
     CostCategory.REPAIRS -> labels.repairs

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.carlog.domain.model.CostCategory
 import com.carlog.domain.model.OilVolumeUnit
 import com.carlog.domain.model.RepairsAccumulation
 import com.carlog.domain.model.RepairsChartUnit
@@ -127,7 +128,11 @@ class AppPreferences @Inject constructor(
             repairsAccumulation = enumOrDefault(
                 preferences[statsRepairsAccumulationKey(carId)], RepairsAccumulation.SINCE_PURCHASE
             ),
-            repairsScope = enumOrDefault(preferences[statsRepairsScopeKey(carId)], RepairsScope.REPAIRS)
+            repairsScope = enumOrDefault(preferences[statsRepairsScopeKey(carId)], RepairsScope.REPAIRS),
+            // Неизвестное имя (категория из будущей версии) пропускается, как и у блоков
+            upkeepExcludedCategories = (preferences[statsUpkeepExcludedKey(carId)] ?: emptySet())
+                .mapNotNull { name -> CostCategory.entries.firstOrNull { it.name == name } }
+                .toSet()
         )
     }
 
@@ -150,10 +155,20 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[statsRepairsScopeKey(carId)] = scope.name }
     }
 
+    /** Входит ли категория в «Содержание машины» на вкладке «Владение» */
+    suspend fun setUpkeepCategoryIncluded(carId: Long, category: CostCategory, included: Boolean) {
+        dataStore.edit { preferences ->
+            val excluded = preferences[statsUpkeepExcludedKey(carId)] ?: emptySet()
+            preferences[statsUpkeepExcludedKey(carId)] =
+                if (included) excluded - category.name else excluded + category.name
+        }
+    }
+
     private fun statsHiddenKey(carId: Long) = stringSetPreferencesKey("stats_hidden_blocks_$carId")
     private fun statsRepairsUnitKey(carId: Long) = stringPreferencesKey("stats_repairs_unit_$carId")
     private fun statsRepairsAccumulationKey(carId: Long) = stringPreferencesKey("stats_repairs_accumulation_$carId")
     private fun statsRepairsScopeKey(carId: Long) = stringPreferencesKey("stats_repairs_scope_$carId")
+    private fun statsUpkeepExcludedKey(carId: Long) = stringSetPreferencesKey("stats_upkeep_excluded_$carId")
 
     private inline fun <reified T : Enum<T>> enumOrDefault(stored: String?, default: T): T =
         enumValues<T>().firstOrNull { it.name == stored } ?: default

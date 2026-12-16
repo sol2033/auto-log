@@ -58,10 +58,7 @@ fun RepairsStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_repairs_costs_by, statisticsGroupingLabel(selectedPeriod)),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_repairs_costs_by, statisticsGroupingLabel(selectedPeriod)), R.string.stats_help_repairs_by_period)
                     
                     val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                     if (dateRange.isNotEmpty()) {
@@ -95,10 +92,7 @@ fun RepairsStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_parts_and_labor),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_parts_and_labor), R.string.stats_help_parts_and_labor)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     SimplePieChart(
@@ -123,10 +117,7 @@ fun RepairsStatisticsTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.stats_key_metrics),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                StatTitle(stringResource(R.string.stats_key_metrics), R.string.stats_help_repairs_metrics)
                 
                 MetricRow(
                     label = stringResource(R.string.stats_repairs_total),
@@ -161,10 +152,7 @@ private fun TopPartsCard(parts: List<TopPartItem>) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = stringResource(R.string.stats_top_parts_title),
-                style = MaterialTheme.typography.titleMedium
-            )
+            StatTitle(stringResource(R.string.stats_top_parts_title), R.string.stats_help_top_parts)
             parts.forEachIndexed { index, part ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),

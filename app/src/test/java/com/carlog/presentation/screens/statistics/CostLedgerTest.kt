@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.domain.model.CostCategory
 import com.carlog.domain.model.MaintenanceType
 import com.carlog.domain.model.MileageFilter
 import com.carlog.presentation.screens.statistics.StatsFixtures.accident

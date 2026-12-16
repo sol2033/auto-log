@@ -38,6 +38,7 @@ import com.carlog.presentation.components.WorkItemDialog
 import com.carlog.util.toDecimalOrNull
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -312,6 +313,7 @@ fun AddBreakdownScreen(
                     onValueChange = viewModel::updatePartsCost,
                     label = { Text(stringResource(R.string.parts_cost)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = MoneyVisualTransformation,
                     isError = state.partsCostError != null,
                     supportingText = state.partsCostError?.let { { Text(it) } },
                     modifier = Modifier.fillMaxWidth()
@@ -576,6 +578,7 @@ fun AddBreakdownScreen(
                                 onValueChange = viewModel::updateServiceCost,
                                 label = { Text(stringResource(R.string.service_cost_label)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                visualTransformation = MoneyVisualTransformation,
                                 isError = state.serviceCostError != null,
                                 supportingText = state.serviceCostError?.let { { Text(it) } },
                                 modifier = Modifier.fillMaxWidth()
@@ -1103,6 +1106,7 @@ private fun ConsumableDialog(
                         onValueChange = { costInput = costInput.withPrice(it) },
                         label = { Text(stringResource(R.string.to_consumable_cost)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = MoneyVisualTransformation,
                         modifier = Modifier.fillMaxWidth(),
                         isError = costInput.price.isNotBlank() && effectiveCost.total == null
                     )

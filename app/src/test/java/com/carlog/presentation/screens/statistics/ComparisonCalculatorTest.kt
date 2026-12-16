@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.domain.model.CostCategory
 import com.carlog.domain.model.StatisticsBlock
 import com.carlog.domain.model.StatisticsSettings
 import org.junit.Assert.assertEquals
@@ -74,22 +75,62 @@ class ComparisonCalculatorTest {
     }
 
     @Test
-    fun `сезонность — среднее по завершённым месяцам, пустой месяц снижает среднее`() {
+    fun `сезонность — средние траты за сезон по завершённым месяцам, пустые месяцы снижают среднее`() {
         val seasonality = calculate()!!.seasonality!!
 
         assertEquals(24, seasonality.monthsCounted)
-        val byMonth = seasonality.months.associateBy { it.month }
-        // Март 2024 и март 2025; март 2026 ещё идёт
-        assertEquals(1_500.0, byMonth.getValue(Month.MARCH).average, 1e-9)
-        assertEquals(2_000.0, byMonth.getValue(Month.NOVEMBER).average, 1e-9)
-        assertEquals(1_500.0, byMonth.getValue(Month.NOVEMBER).averageByCategory.getValue(CostCategory.REPAIRS), 1e-9)
-        assertEquals(0.0, byMonth.getValue(Month.JANUARY).average, 0.0)
+        assertEquals(listOf(Season.WINTER, Season.SPRING, Season.SUMMER, Season.AUTUMN), seasonality.seasons.map { it.season })
+        val bySeason = seasonality.seasons.associateBy { it.season }
+        // Весна: март 2024 и март 2025 (март 2026 ещё идёт) — 3 000 за шесть весенних месяцев, ×3
+        assertEquals(1_500.0, bySeason.getValue(Season.SPRING).average, 1e-9)
+        assertEquals(6, bySeason.getValue(Season.SPRING).monthsCounted)
+        // Осень: ремонт 3 000 и прочее 1 000 за шесть месяцев
+        val autumn = bySeason.getValue(Season.AUTUMN)
+        assertEquals(2_000.0, autumn.average, 1e-9)
+        assertEquals(CostCategory.REPAIRS to 1_500.0, autumn.averageByCategory.first())
+        assertEquals(autumn.average, autumn.averageByCategory.sumOf { it.second }, 1e-9)
+        assertEquals(0.0, bySeason.getValue(Season.WINTER).average, 0.0)
     }
 
     @Test
-    fun `сезонность появляется только после 12 завершённых месяцев`() {
-        assertNull(calculate(today = LocalDate.of(2025, 2, 28))!!.seasonality)
+    fun `отклонение сезона — от среднего по четырём сезонам`() {
+        val bySeason = calculate()!!.seasonality!!.seasons.associateBy { it.season }
+        // Среднее: (0 + 1 500 + 0 + 2 000) / 4 = 875
+        assertEquals((1_500.0 - 875.0) / 875.0 * 100, bySeason.getValue(Season.SPRING).deviationPercent!!.toDouble(), 1e-3)
+        assertEquals(-100.0f, bySeason.getValue(Season.WINTER).deviationPercent!!, 1e-4f)
+    }
+
+    @Test
+    fun `сезон, попавший во владение не целиком, приводится к трём месяцам`() {
+        // Завершены март 2024 — апрель 2025: весенних месяцев пять (март–май 2024, март и апрель 2025)
+        val spring = calculate(today = LocalDate.of(2025, 5, 10))!!.seasonality!!
+            .seasons.first { it.season == Season.SPRING }
+        assertEquals(5, spring.monthsCounted)
+        assertEquals(3_000.0 / 5 * 3, spring.average, 1e-9)
+    }
+
+    @Test
+    fun `без трат отклонения нет`() {
+        val seasons = calculate(entries = listOf(CostEntry(LocalDate.of(2026, 3, 5), CostCategory.FUEL, 500.0)))!!
+            .seasonality!!.seasons
+        assertTrue(seasons.all { it.average == 0.0 && it.deviationPercent == null })
+    }
+
+    @Test
+    fun `сезонность появляется только после 12 завершённых месяцев, а до того известно, сколько набрано`() {
+        val early = calculate(today = LocalDate.of(2025, 2, 28))!!
+        assertNull(early.seasonality)
+        assertEquals(11, early.completedMonths)
         assertEquals(12, calculate(today = LocalDate.of(2025, 3, 2))!!.seasonality!!.monthsCounted)
+    }
+
+    @Test
+    fun `сезон по месяцу — метеорологический`() {
+        assertEquals(Season.WINTER, Season.of(Month.DECEMBER))
+        assertEquals(Season.WINTER, Season.of(Month.FEBRUARY))
+        assertEquals(Season.SPRING, Season.of(Month.MARCH))
+        assertEquals(Season.SUMMER, Season.of(Month.AUGUST))
+        assertEquals(Season.AUTUMN, Season.of(Month.NOVEMBER))
     }
 
     @Test

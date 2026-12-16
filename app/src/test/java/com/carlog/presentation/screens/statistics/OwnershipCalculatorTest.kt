@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.domain.model.CostCategory
 import com.carlog.domain.model.StatisticsBlock
 import com.carlog.domain.model.StatisticsSettings
 import com.carlog.presentation.screens.statistics.StatsFixtures.car
@@ -61,9 +62,92 @@ class OwnershipCalculatorTest {
         assertEquals(LocalDate.of(2024, 12, 1), stats.ownershipStart)
     }
 
+    @Test
+    fun `содержание — только выбранные категории, а исключённые перечислены`() {
+        val src = source(
+            refuelings = listOf(refueling(1, LocalDate.of(2024, 5, 1), 3_000.0)),
+            expenses = listOf(expense(2, LocalDate.of(2024, 6, 1), 1_000.0)),
+            fines = listOf(fine(3, LocalDate.of(2024, 7, 1), 500.0, paid = true))
+        )
+        val all = calculate(src).upkeep!!
+        assertEquals(4_500.0, all.total, 1e-9)
+        assertTrue(all.excludedCategories.isEmpty())
+
+        val withoutFuelAndFines = calculate(
+            src,
+            settings = StatisticsSettings(upkeepExcludedCategories = setOf(CostCategory.FINES, CostCategory.FUEL))
+        ).upkeep!!
+        assertEquals(1_000.0, withoutFuelAndFines.total, 1e-9)
+        assertEquals(all.days, withoutFuelAndFines.days)
+        // Порядок — как у категорий, а не как в наборе
+        assertEquals(listOf(CostCategory.FUEL, CostCategory.FINES), withoutFuelAndFines.excludedCategories)
+    }
+
+    @Test
+    fun `выбор категорий содержания не меняет долю от цены машины, но меняет содержание + потерю`() {
+        val src = source(refuelings = listOf(refueling(1, LocalDate.of(2024, 5, 1), 3_000.0)))
+        val valuations = listOf(valuation(1, LocalDate.of(2025, 3, 15), 900_000.0))
+        val all = calculate(src, valuations)
+        val noFuel = calculate(src, valuations, settings = StatisticsSettings(upkeepExcludedCategories = setOf(CostCategory.FUEL)))
+
+        assertEquals(all.priceShare!!.totalSharePercent, noFuel.priceShare!!.totalSharePercent, 0f)
+        assertEquals(0.0, noFuel.upkeep!!.total, 0.0)
+        assertEquals(noFuel.market!!.lossPerMonth!!, noFuel.market!!.upkeepPlusLossPerMonth!!, 1e-9)
+        assertTrue(all.market!!.upkeepPlusLossPerMonth!! > noFuel.market!!.upkeepPlusLossPerMonth!!)
+    }
+
     // endregion
 
     // region Амортизация
+
+    @Test
+    fun `темп за последний период — потеря между двумя последними оценками в месяц`() {
+        val previous = valuation(1, LocalDate.of(2025, 3, 15), 900_000.0)
+        val latest = valuation(2, LocalDate.of(2025, 9, 15), 870_000.0)
+        val market = OwnershipCalculator.marketValue(latest, 1_000_000.0, purchase, null, previous)
+
+        val months = 184 / 30.4375
+        assertEquals(30_000.0 / months, market.recentLossPerMonth!!, 1e-6)
+        assertEquals(LocalDate.of(2025, 3, 15), market.recentSince)
+        // Средняя с покупки при этом своя: 130 000 за полтора года
+        assertEquals(130_000.0 / (549 / 30.4375), market.lossPerMonth!!, 1e-6)
+    }
+
+    @Test
+    fun `темп — рост, если последняя оценка выше предыдущей, и не нужна цена покупки`() {
+        val market = OwnershipCalculator.marketValue(
+            valuation(2, LocalDate.of(2025, 9, 15), 950_000.0), null, null, null,
+            previous = valuation(1, LocalDate.of(2025, 3, 15), 900_000.0)
+        )
+        assertTrue(market.recentLossPerMonth!! < 0)
+        assertNull(market.loss)
+    }
+
+    @Test
+    fun `темпа нет при одной оценке или меньше месяца между последними двумя`() {
+        val latest = valuation(2, LocalDate.of(2025, 9, 15), 870_000.0)
+        assertNull(OwnershipCalculator.marketValue(latest, 1_000_000.0, purchase, null).recentLossPerMonth)
+
+        val close = OwnershipCalculator.marketValue(
+            latest, 1_000_000.0, purchase, null, previous = valuation(1, LocalDate.of(2025, 9, 1), 880_000.0)
+        )
+        assertNull(close.recentLossPerMonth)
+        assertNull(close.recentSince)
+    }
+
+    @Test
+    fun `темп в расчёте вкладки — по двум последним оценкам по дате`() {
+        val stats = calculate(
+            source(),
+            valuations = listOf(
+                valuation(5, LocalDate.of(2025, 1, 1), 800_000.0),
+                valuation(9, LocalDate.of(2024, 9, 1), 950_000.0),
+                valuation(7, LocalDate.of(2025, 6, 1), 850_000.0)
+            )
+        )
+        assertEquals(LocalDate.of(2025, 1, 1), stats.market!!.recentSince)
+        assertTrue(stats.market!!.recentLossPerMonth!! < 0)
+    }
 
     @Test
     fun `потеря стоимости — цена покупки минус последняя оценка, и в месяц`() {

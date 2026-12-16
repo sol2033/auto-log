@@ -104,14 +104,19 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun BlockCard(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun BlockCard(
+    title: String,
+    @androidx.annotation.StringRes help: Int,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column {
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                StatTitle(title = title, help = help)
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
@@ -127,7 +132,7 @@ private fun BlockCard(title: String, subtitle: String? = null, content: @Composa
 
 @Composable
 private fun PurchasePriceShareCard(share: PurchasePriceShare) {
-    BlockCard(title = stringResource(R.string.stats_price_share_title)) {
+    BlockCard(title = stringResource(R.string.stats_price_share_title), help = R.string.stats_help_price_share) {
         MetricRow(stringResource(R.string.car_purchase_price), formatCurrency(share.purchasePrice))
         MetricRow(stringResource(R.string.stats_price_share_total), formatPercent(share.totalSharePercent))
         MetricRow(stringResource(R.string.stats_ownership_cost), formatCurrency(share.ownershipCost))
@@ -146,9 +151,16 @@ private fun PurchasePriceShareCard(share: PurchasePriceShare) {
 
 @Composable
 private fun UpkeepCard(upkeep: UpkeepCost) {
+    val labels = StatisticsLabels(java.util.Locale.getDefault())
+    val subtitle = stringResource(R.string.stats_upkeep_subtitle, upkeep.days) +
+        if (upkeep.excludedCategories.isEmpty()) "" else "\n" + stringResource(
+            R.string.stats_upkeep_excluded,
+            upkeep.excludedCategories.joinToString(", ") { it.label(labels) }
+        )
     BlockCard(
         title = stringResource(R.string.stats_upkeep_title),
-        subtitle = stringResource(R.string.stats_upkeep_subtitle, upkeep.days)
+        help = R.string.stats_help_upkeep,
+        subtitle = subtitle
     ) {
         MetricRow(stringResource(R.string.stats_upkeep_per_month), formatCurrency(upkeep.perMonth))
         MetricRow(stringResource(R.string.stats_upkeep_per_day), formatCurrency(upkeep.perDay))
@@ -161,6 +173,7 @@ private fun MarketValueCard(market: MarketValue, purchasePrice: Double?, upkeep:
     val latest = market.latest
     BlockCard(
         title = stringResource(R.string.stats_market_title),
+        help = R.string.stats_help_market,
         subtitle = stringResource(R.string.stats_market_as_of, formatDate(DateUtils.toLocalDate(latest.date)))
     ) {
         MetricRow(stringResource(R.string.valuation_own_estimate), formatCurrency(latest.ownEstimate))
@@ -195,6 +208,16 @@ private fun MarketValueCard(market: MarketValue, purchasePrice: Double?, upkeep:
                 MetricRow(stringResource(R.string.stats_market_total_per_month), formatCurrency(market.upkeepPlusLossPerMonth))
             }
         }
+        val recent = market.recentLossPerMonth
+        if (recent != null && market.recentSince != null) {
+            MetricRow(
+                stringResource(
+                    if (recent >= 0) R.string.stats_market_recent_loss else R.string.stats_market_recent_gain,
+                    formatDate(market.recentSince)
+                ),
+                formatCurrency(abs(recent))
+            )
+        }
     }
 }
 
@@ -212,7 +235,7 @@ private fun ValueHistoryCard(valuations: List<CarValuation>, purchasePrice: Doub
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = axisColor)
 
-    BlockCard(title = stringResource(R.string.stats_value_history_title)) {
+    BlockCard(title = stringResource(R.string.stats_value_history_title), help = R.string.stats_help_value_history) {
         val purchasePoint = if (purchasePrice != null && purchaseDate != null) purchaseDate to purchasePrice else null
         val days = valuations.map { DateUtils.toLocalDate(it.date).toEpochDay() } +
             listOfNotNull(purchasePoint?.first?.toEpochDay())
@@ -336,6 +359,7 @@ private fun RepairsCumulativeCard(
     )
     BlockCard(
         title = stringResource(R.string.stats_repairs_cumulative_title),
+        help = R.string.stats_help_repairs_cumulative,
         subtitle = "$scope · $accumulation"
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -397,6 +421,7 @@ private fun RepairsCumulativeCard(
 private fun CostPer1000KmCard(years: List<OwnershipYearCost>) {
     BlockCard(
         title = stringResource(R.string.stats_cost_per_1000_title),
+        help = R.string.stats_help_cost_per_1000,
         subtitle = stringResource(R.string.stats_cost_per_1000_subtitle)
     ) {
         years.forEach { year ->

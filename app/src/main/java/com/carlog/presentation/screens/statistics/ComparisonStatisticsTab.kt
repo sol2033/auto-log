@@ -2,7 +2,6 @@ package com.carlog.presentation.screens.statistics
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,8 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.carlog.R
 import com.carlog.domain.model.*
-import com.carlog.presentation.screens.statistics.charts.BarChartData
-import com.carlog.presentation.screens.statistics.charts.VicoBarChart
 
 /**
  * Вкладка «Сравнение» (1.5.0, §6.10 бизнес-логики): календарные годы и месяцы владения,
@@ -50,12 +47,7 @@ fun ComparisonStatisticsTab(
             if (seasonality != null) {
                 SeasonalityCard(seasonality)
             } else {
-                Text(
-                    text = stringResource(R.string.stats_seasonality_not_enough, ComparisonCalculator.MIN_MONTHS_FOR_SEASONALITY),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
+                SeasonalityNotEnoughCard(comparison.completedMonths)
             }
         }
     }
@@ -73,7 +65,7 @@ private fun PeriodComparisonCard(comparison: ComparisonStatistics) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.stats_period_comparison_title), style = MaterialTheme.typography.titleMedium)
+            StatTitle(stringResource(R.string.stats_period_comparison_title), R.string.stats_help_period_comparison)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = !byMonths, onClick = { byMonths = false }, label = { Text(stringResource(R.string.stats_mode_years)) })
                 FilterChip(selected = byMonths, onClick = { byMonths = true }, label = { Text(stringResource(R.string.stats_mode_months)) })
@@ -139,7 +131,7 @@ private fun PeriodRow(period: PeriodCost, maxTotal: Double) {
             }
             Text(formatCurrency(period.total), style = MaterialTheme.typography.titleSmall)
         }
-        StackedBar(period, maxTotal)
+        StackedBar(period.byCategory.map { it.category to it.amount }, maxTotal)
         if (expanded) {
             period.byCategory.forEach { item ->
                 Row(
@@ -170,8 +162,9 @@ private fun ChangeBadge(percent: Float) {
     )
 }
 
+/** Полоса по категориям: длина — доля от самого большого значения в блоке */
 @Composable
-private fun StackedBar(period: PeriodCost, maxTotal: Double) {
+private fun StackedBar(parts: List<Pair<CostCategory, Double>>, maxTotal: Double) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     Canvas(
         modifier = Modifier
@@ -180,20 +173,22 @@ private fun StackedBar(period: PeriodCost, maxTotal: Double) {
     ) {
         drawRoundRect(track, size = size, cornerRadius = CornerRadius(5f, 5f))
         var x = 0f
-        period.byCategory.forEach { item ->
-            val width = (size.width * (item.amount / maxTotal)).toFloat()
-            drawRect(categoryColor(item.category), topLeft = Offset(x, 0f), size = Size(width, size.height))
+        parts.forEach { (category, amount) ->
+            val width = (size.width * (amount / maxTotal)).toFloat()
+            drawRect(categoryColor(category), topLeft = Offset(x, 0f), size = Size(width, size.height))
             x += width
         }
     }
 }
 
+/** Легенда переносится на новые строки: видна целиком, листать её не нужно */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryLegend(categories: List<Pair<CostCategory, String>>) {
     if (categories.isEmpty()) return
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         categories.sortedBy { it.first.ordinal }.forEach { (category, label) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -204,20 +199,14 @@ private fun CategoryLegend(categories: List<Pair<CostCategory, String>>) {
     }
 }
 
+/**
+ * Сезонность: четыре строки — сезон, средние траты за него, отклонение от среднего по году
+ * и полоса по категориям. По нажатию — суммы категорий.
+ */
 @Composable
 private fun SeasonalityCard(seasonality: Seasonality) {
-    // null — все расходы; иначе одна категория
-    var category by rememberSaveable { mutableStateOf<CostCategory?>(null) }
-    val categories = seasonality.months
-        .flatMap { it.averageByCategory.entries }
-        .groupBy({ it.key }, { it.value })
-        .mapValues { (_, values) -> values.sum() }
-        .entries.sortedByDescending { it.value }
-        .map { it.key }
-    val values = seasonality.months.map { month ->
-        month to (if (category == null) month.average else month.averageByCategory[category] ?: 0.0)
-    }
     val labels = StatisticsLabels(java.util.Locale.getDefault())
+    val maxAverage = seasonality.seasons.maxOf { it.average }.takeIf { it > 0 } ?: 1.0
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -225,55 +214,121 @@ private fun SeasonalityCard(seasonality: Seasonality) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column {
-                Text(stringResource(R.string.stats_seasonality_title), style = MaterialTheme.typography.titleMedium)
+                StatTitle(stringResource(R.string.stats_seasonality_title), R.string.stats_help_seasonality)
                 Text(
                     text = stringResource(R.string.stats_seasonality_subtitle, seasonality.monthsCounted),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = category == null,
-                    onClick = { category = null },
-                    label = { Text(stringResource(R.string.stats_all_costs)) }
-                )
-                categories.forEach { item ->
-                    FilterChip(
-                        selected = category == item,
-                        onClick = { category = item },
-                        label = { Text(item.label(labels)) }
-                    )
-                }
-            }
-            if (values.all { it.second == 0.0 }) {
+            if (seasonality.seasons.all { it.average == 0.0 }) {
                 Text(
                     text = stringResource(R.string.stats_seasonality_no_costs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                VicoBarChart(
-                    data = values.map { (month, value) -> BarChartData(month.label, value.toFloat()) },
-                    modifier = Modifier.fillMaxWidth()
+                CategoryLegend(
+                    seasonality.seasons.flatMap { it.averageByCategory }.map { it.first }.distinct()
+                        .map { it to it.label(labels) }
                 )
-                val max = values.maxBy { it.second }
-                val min = values.minBy { it.second }
-                MetricRow(
-                    stringResource(R.string.stats_seasonality_max),
-                    "${labels.monthFull(max.first.month)} · ${formatCurrency(max.second)}"
-                )
-                MetricRow(
-                    stringResource(R.string.stats_seasonality_min),
-                    "${labels.monthFull(min.first.month)} · ${formatCurrency(min.second)}"
-                )
+                seasonality.seasons.forEach { SeasonRow(it, maxAverage, labels) }
             }
         }
     }
 }
+
+@Composable
+private fun SeasonRow(item: SeasonCost, maxAverage: Double, labels: StatisticsLabels) {
+    var expanded by rememberSaveable(item.season) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(item.season.titleRes),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            item.deviationPercent?.let {
+                Text(
+                    text = stringResource(R.string.stats_seasonality_vs_average, (if (it > 0) "+" else "") + formatPercent(it)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (it > 0) MaterialTheme.colorScheme.error else Color(0xFF2E7D32)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(formatCurrency(item.average), style = MaterialTheme.typography.titleSmall)
+        }
+        StackedBar(item.averageByCategory, maxAverage)
+        val top = item.averageByCategory.firstOrNull()
+        if (top != null && item.average > 0) {
+            Text(
+                text = stringResource(
+                    R.string.stats_seasonality_top_category,
+                    top.first.label(labels),
+                    formatPercent((top.second / item.average * 100).toFloat())
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (expanded) {
+            item.averageByCategory.forEach { (category, amount) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Canvas(modifier = Modifier.size(10.dp)) { drawCircle(categoryColor(category)) }
+                    Text(category.label(labels), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text(formatCurrency(amount), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/** Данных меньше года — карточка остаётся на месте и объясняет, почему пусто и когда появится */
+@Composable
+private fun SeasonalityNotEnoughCard(completedMonths: Int) {
+    val needed = ComparisonCalculator.MIN_MONTHS_FOR_SEASONALITY
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatTitle(stringResource(R.string.stats_seasonality_title), R.string.stats_help_seasonality)
+            Text(
+                text = stringResource(R.string.stats_seasonality_not_enough, needed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LinearProgressIndicator(
+                progress = { (completedMonths.toFloat() / needed).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = stringResource(R.string.stats_seasonality_progress, completedMonths.coerceAtMost(needed), needed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private val Season.titleRes: Int
+    get() = when (this) {
+        Season.WINTER -> R.string.season_winter
+        Season.SPRING -> R.string.season_spring
+        Season.SUMMER -> R.string.season_summer
+        Season.AUTUMN -> R.string.season_autumn
+    }
 
 /** Цвет категории един для всех графиков сравнения */
 internal fun categoryColor(category: CostCategory): Color = when (category) {

@@ -27,9 +27,14 @@ data class OwnershipStatistics(
     val repairsEntries: List<CostEntry>
 )
 
-/** Содержание машины — все расходы, кроме цены самой машины */
+/**
+ * Содержание машины — расходы выбранных в «Настроить» категорий (по умолчанию все), без цены
+ * самой машины: она в содержание не входит никогда.
+ */
 data class UpkeepCost(
     val total: Double,
+    /** Категории, убранные из содержания в настройках, в порядке [CostCategory] */
+    val excludedCategories: List<CostCategory> = emptyList(),
     val days: Long,
     val perDay: Double,
     val perMonth: Double
@@ -43,7 +48,15 @@ data class MarketValue(
     /** Потеря стоимости на месяц владения до даты оценки; null — меньше месяца или нет цены/даты покупки */
     val lossPerMonth: Double?,
     /** Содержание в месяц + потеря стоимости в месяц */
-    val upkeepPlusLossPerMonth: Double?
+    val upkeepPlusLossPerMonth: Double?,
+    /**
+     * Темп за последний период: потеря между двумя последними оценками в месяц. Показывает,
+     * как машина дешевеет сейчас, — в первые годы она теряет в цене быстрее, и среднее с
+     * покупки это скрывает. null — оценка одна или между последними двумя меньше месяца.
+     */
+    val recentLossPerMonth: Double? = null,
+    /** Дата предыдущей оценки — начало периода для [recentLossPerMonth] */
+    val recentSince: LocalDate? = null
 )
 
 /** Год владения: с даты покупки до той же даты следующего года (последний — по сегодня) */
@@ -108,16 +121,21 @@ object OwnershipCalculator {
         } else null
 
         val needUpkeep = settings.isVisible(StatisticsBlock.UPKEEP) || settings.isVisible(StatisticsBlock.MARKET_VALUE)
-        val upkeep = if (needUpkeep) upkeep(total, ownershipStart, today) else null
-
-        val latest = valuations.maxWithOrNull(compareBy<CarValuation>({ it.date }, { it.id }))
-        val market = if (settings.isVisible(StatisticsBlock.MARKET_VALUE) && latest != null) {
-            marketValue(latest, price, purchaseDate, upkeep?.perMonth)
+        val upkeep = if (needUpkeep) {
+            upkeep(
+                total = entries.filter { settings.includesInUpkeep(it.category) }.sumOf { it.amount },
+                start = ownershipStart,
+                today = today
+            ).copy(excludedCategories = CostCategory.entries.filterNot(settings::includesInUpkeep))
         } else null
 
-        val history = if (settings.isVisible(StatisticsBlock.VALUE_HISTORY)) {
-            valuations.sortedWith(compareBy({ it.date }, { it.id }))
-        } else emptyList()
+        val ordered = valuations.sortedWith(compareBy<CarValuation>({ it.date }, { it.id }))
+        val latest = ordered.lastOrNull()
+        val market = if (settings.isVisible(StatisticsBlock.MARKET_VALUE) && latest != null) {
+            marketValue(latest, price, purchaseDate, upkeep?.perMonth, previous = ordered.getOrNull(ordered.size - 2))
+        } else null
+
+        val history = if (settings.isVisible(StatisticsBlock.VALUE_HISTORY)) ordered else emptyList()
 
         val perThousand = if (settings.isVisible(StatisticsBlock.COST_PER_1000_KM)) {
             ownershipYears(ownershipStart, today, entries, CostLedger.mileagePoints(source, today))
@@ -177,7 +195,8 @@ object OwnershipCalculator {
         latest: CarValuation,
         purchasePrice: Double?,
         purchaseDate: LocalDate?,
-        upkeepPerMonth: Double?
+        upkeepPerMonth: Double?,
+        previous: CarValuation? = null
     ): MarketValue {
         val loss = purchasePrice?.let { it - latest.ownEstimate }
         val lossPercent = if (loss != null && purchasePrice != null) (loss / purchasePrice * 100).toFloat() else null
@@ -191,8 +210,21 @@ object OwnershipCalculator {
             loss = loss,
             lossPercent = lossPercent,
             lossPerMonth = lossPerMonth,
-            upkeepPlusLossPerMonth = if (lossPerMonth != null && upkeepPerMonth != null) upkeepPerMonth + lossPerMonth else null
+            upkeepPlusLossPerMonth = if (lossPerMonth != null && upkeepPerMonth != null) upkeepPerMonth + lossPerMonth else null,
+            recentLossPerMonth = previous?.let { recentLossPerMonth(it, latest) },
+            recentSince = previous?.takeIf { recentLossPerMonth(it, latest) != null }?.let { DateUtils.toLocalDate(it.date) }
         )
+    }
+
+    /**
+     * Потеря стоимости в месяц между двумя оценками: (предыдущая − последняя) / месяцы между
+     * ними. Меньше месяца между оценками — null: «в месяц» вышло бы раздутым, как и у среднего.
+     */
+    fun recentLossPerMonth(previous: CarValuation, latest: CarValuation): Double? {
+        val months = ChronoUnit.DAYS.between(
+            DateUtils.toLocalDate(previous.date), DateUtils.toLocalDate(latest.date)
+        ) / AVG_DAYS_IN_MONTH
+        return if (months >= 1.0) (previous.ownEstimate - latest.ownEstimate) / months else null
     }
 
     /**

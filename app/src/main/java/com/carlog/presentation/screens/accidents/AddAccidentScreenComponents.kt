@@ -27,6 +27,7 @@ import com.carlog.presentation.screens.accidents.AddAccidentViewModel
 import com.carlog.presentation.components.EventPart
 import com.carlog.presentation.components.ConfirmDeleteDialog
 import com.carlog.presentation.components.EventPartDialog
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @Composable
 fun PayoutsSection(
@@ -169,6 +170,7 @@ private fun PayoutItem(
                 singleLine = true,
                 // Без цифровой клавиатуры сюда легко попадало «15к» — и сумма молча терялась
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 isError = error != null,
                 supportingText = error?.let { { Text(it) } }
             )
@@ -316,6 +318,7 @@ fun RepairSection(
                 suffix = { Text("₽") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 isError = serviceCostError != null,
                 supportingText = serviceCostError?.let { { Text(it) } },
                 leadingIcon = {
@@ -366,6 +369,7 @@ fun RepairSection(
                 suffix = { Text("₽") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 isError = totalRepairCostError != null,
                 supportingText = totalRepairCostError?.let { { Text(it) } },
                 leadingIcon = {

@@ -51,10 +51,7 @@ fun ConsumablesStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_costs_by_category),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_costs_by_category), R.string.stats_help_consumables_by_category)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     CategoryBarChart(
@@ -79,10 +76,7 @@ fun ConsumablesStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_cost_distribution),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_cost_distribution), R.string.stats_help_consumables_distribution)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     SimplePieChart(
@@ -108,10 +102,7 @@ fun ConsumablesStatisticsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_avg_cost_by_category),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_avg_cost_by_category), R.string.stats_help_consumables_avg)
                     
                     statistics.averagePerCategory.forEach { item ->
                         Row(
@@ -147,10 +138,7 @@ fun ConsumablesStatisticsTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.stats_key_metrics),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                StatTitle(stringResource(R.string.stats_key_metrics), R.string.stats_help_consumables_metrics)
                 
                 MetricRow(
                     label = stringResource(R.string.stats_avg_service_parts),

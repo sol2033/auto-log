@@ -85,6 +85,7 @@ fun WorkItemDialog(
                         { Text(stringResource(R.string.error_required_field)) }
                     } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = MoneyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

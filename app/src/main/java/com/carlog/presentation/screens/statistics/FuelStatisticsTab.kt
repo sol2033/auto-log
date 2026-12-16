@@ -57,10 +57,7 @@ fun FuelStatisticsTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.stats_fuel_overview),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                StatTitle(stringResource(R.string.stats_fuel_overview), R.string.stats_help_fuel_overview)
                 
                 MetricRow(
                     label = stringResource(R.string.stats_fuel_total_cost_all),
@@ -79,8 +76,9 @@ fun FuelStatisticsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = fuelTypeStats.fuelType,
+                    StatTitle(
+                        title = fuelTypeStats.fuelType,
+                        help = R.string.stats_help_fuel_type,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -147,10 +145,7 @@ fun FuelStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_fuel_costs_by, statisticsGroupingLabel(selectedPeriod)),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_fuel_costs_by, statisticsGroupingLabel(selectedPeriod)), R.string.stats_help_fuel_costs)
                     
                     val dateRange = StatisticsRangeText.dateRange(selectedPeriod, specificMonth, LocalDate.now(), Locale.getDefault())
                     if (dateRange.isNotEmpty()) {

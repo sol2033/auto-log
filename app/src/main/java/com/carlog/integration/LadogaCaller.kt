@@ -12,6 +12,13 @@ import com.carlog.BuildConfig
 internal object LadogaCaller {
     const val PACKAGE = "ru.vazlab.vazlab"
 
+    /**
+     * Причина отказа в результате `LadogaConnectActivity` (`RESULT_CANCELED`), чтобы Ладога
+     * отличала отказ от отмены пользователем. Читает `MainActivity.kt` в car_tuner.
+     */
+    const val EXTRA_REFUSAL = "com.carlog.ladoga.REFUSAL"
+    const val REFUSAL_UNTRUSTED = "untrusted_caller"
+
     fun isTrusted(context: Context, callingPackage: String?): Boolean {
         if (callingPackage != PACKAGE) return false
         val digests = parseDigests(BuildConfig.LADOGA_CERT_SHA256)

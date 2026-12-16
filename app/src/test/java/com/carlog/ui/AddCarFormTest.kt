@@ -162,8 +162,9 @@ class AddCarFormTest {
         composeRule.setContent { AddCarScreen(onNavigateBack = { closed = true }, viewModel = viewModel) }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("900000").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("900000").performTextReplacement("")
+        // В поле — с разделением разрядов (MoneyVisualTransformation), неразрывный пробел
+        composeRule.onNodeWithText("900 000").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("900 000").performTextReplacement("")
         save()
 
         coVerify { carRepository.updateCar(match { it.purchasePrice == null }) }

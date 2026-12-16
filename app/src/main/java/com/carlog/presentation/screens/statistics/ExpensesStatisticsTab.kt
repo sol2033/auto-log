@@ -40,10 +40,7 @@ fun ExpensesStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_distribution_by_category),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_distribution_by_category), R.string.stats_help_expenses_distribution)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     SimplePieChart(
@@ -68,10 +65,7 @@ fun ExpensesStatisticsTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_costs_by_month),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_costs_by_month), R.string.stats_help_expenses_by_month)
                     Spacer(modifier = Modifier.height(8.dp))
                     
                     VicoBarChart(
@@ -96,10 +90,7 @@ fun ExpensesStatisticsTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.stats_top_categories),
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    StatTitle(stringResource(R.string.stats_top_categories), R.string.stats_help_expenses_top)
                     
                     statistics.topCategories.forEach { item ->
                         MetricRow(
@@ -119,10 +110,7 @@ fun ExpensesStatisticsTab(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.stats_key_metrics),
-                    style = MaterialTheme.typography.titleMedium
-                )
+                StatTitle(stringResource(R.string.stats_key_metrics), R.string.stats_help_expenses_metrics)
                 
                 MetricRow(
                     label = stringResource(R.string.stats_expenses_total),

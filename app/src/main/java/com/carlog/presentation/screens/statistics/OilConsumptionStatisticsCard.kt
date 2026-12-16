@@ -29,7 +29,7 @@ fun OilConsumptionStatisticsCard(summary: OilConsumptionSummary) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(stringResource(R.string.oil_consumption_title), style = MaterialTheme.typography.titleMedium)
+            StatTitle(stringResource(R.string.oil_consumption_title), R.string.stats_help_oil_consumption)
 
             MetricRow(
                 label = stringResource(R.string.oil_consumption_overall),

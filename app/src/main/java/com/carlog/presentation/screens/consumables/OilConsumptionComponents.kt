@@ -34,6 +34,7 @@ import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 // === Падение уровня к замене ===
 
@@ -333,6 +334,7 @@ fun OilTopUpDialog(
                     isError = costError != null,
                     supportingText = costError?.let { { Text(it) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = MoneyVisualTransformation,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

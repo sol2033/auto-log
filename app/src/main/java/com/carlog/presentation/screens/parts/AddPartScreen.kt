@@ -25,6 +25,7 @@ import com.carlog.presentation.components.AttachmentsPicker
 import com.carlog.presentation.components.NameSuggestionChips
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,6 +220,7 @@ fun AddPartScreen(
                         onValueChange = viewModel::updateServicePrice,
                         label = { Text(stringResource(R.string.service_price)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = MoneyVisualTransformation,
                         isError = state.servicePriceError != null,
                         supportingText = state.servicePriceError?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth()

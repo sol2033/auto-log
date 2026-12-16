@@ -181,6 +181,7 @@ fun StatisticsScreen(
             onRepairsUnitChange = viewModel::setRepairsUnit,
             onRepairsAccumulationChange = viewModel::setRepairsAccumulation,
             onRepairsScopeChange = viewModel::setRepairsScope,
+            onUpkeepCategoryChange = viewModel::setUpkeepCategoryIncluded,
             onDismiss = { showSettings = false }
         )
     }

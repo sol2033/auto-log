@@ -27,6 +27,7 @@ import com.carlog.data.integrity.IntegrityFinding
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 /**
  * Экран «Проверка данных»: находит следы бага редактирования и другие расхождения,
@@ -343,6 +344,7 @@ private fun AccidentRepairCostBody(
         label = { Text(stringResource(R.string.data_check_service_cost_label)) },
         supportingText = { Text(stringResource(R.string.data_check_service_cost_hint)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        visualTransformation = MoneyVisualTransformation,
         modifier = Modifier.fillMaxWidth()
     )
 

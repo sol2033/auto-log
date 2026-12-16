@@ -25,6 +25,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.carlog.R
 import com.carlog.util.Attachments
 import com.carlog.presentation.components.AttachmentsPicker
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -192,6 +193,7 @@ fun AddCarScreen(
                     Text(state.purchasePriceError ?: stringResource(R.string.car_purchase_price_hint))
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

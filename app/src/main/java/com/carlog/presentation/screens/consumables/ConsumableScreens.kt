@@ -37,6 +37,7 @@ import com.carlog.util.ConsumableStatus
 import com.carlog.util.toDecimalOrNull
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -249,6 +250,7 @@ fun AddConsumableScreen(
                         else -> null
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = MoneyVisualTransformation,
                     modifier = Modifier.fillMaxWidth()
                 )
                 
@@ -270,6 +272,7 @@ fun AddConsumableScreen(
                         onValueChange = viewModel::updateServiceCost,
                         label = { Text(stringResource(R.string.service_cost_consumable)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = MoneyVisualTransformation,
                         isError = state.serviceCostError != null,
                         supportingText = state.serviceCostError?.let { { Text(it) } },
                         modifier = Modifier.fillMaxWidth()
@@ -548,6 +551,7 @@ fun ConsumableDetailScreen(
                         onValueChange = { cost = it },
                         label = { Text(stringResource(R.string.consumable_cost_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = MoneyVisualTransformation,
                         modifier = Modifier.fillMaxWidth()
                     )
                     
@@ -569,6 +573,7 @@ fun ConsumableDetailScreen(
                             onValueChange = { serviceCost = it },
                             label = { Text(stringResource(R.string.service_cost_consumable)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = MoneyVisualTransformation,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

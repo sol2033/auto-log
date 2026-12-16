@@ -1,5 +1,6 @@
 package com.carlog.presentation.screens.statistics
 
+import com.carlog.domain.model.CostCategory
 import com.carlog.domain.model.RepairsAccumulation
 import com.carlog.domain.model.RepairsChartMode
 import com.carlog.domain.model.RepairsChartUnit

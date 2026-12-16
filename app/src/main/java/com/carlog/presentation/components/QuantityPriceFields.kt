@@ -91,6 +91,7 @@ fun QuantityPriceFields(
                 else -> null
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            visualTransformation = MoneyVisualTransformation,
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )

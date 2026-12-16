@@ -23,6 +23,7 @@ import com.carlog.domain.model.DocumentTypes
 import com.carlog.util.FileHelper
 import java.text.SimpleDateFormat
 import java.util.*
+import com.carlog.presentation.components.MoneyVisualTransformation
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -260,6 +261,7 @@ fun AddDocumentScreen(
                 onValueChange = { viewModel.updateCost(it) },
                 label = { Text(stringResource(R.string.document_cost)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                visualTransformation = MoneyVisualTransformation,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 isError = costError != null,

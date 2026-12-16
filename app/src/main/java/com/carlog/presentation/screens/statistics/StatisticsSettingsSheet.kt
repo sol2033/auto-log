@@ -27,6 +27,7 @@ fun StatisticsSettingsSheet(
     onRepairsUnitChange: (RepairsChartUnit) -> Unit,
     onRepairsAccumulationChange: (RepairsAccumulation) -> Unit,
     onRepairsScopeChange: (RepairsScope) -> Unit,
+    onUpkeepCategoryChange: (CostCategory, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -63,6 +64,9 @@ fun StatisticsSettingsSheet(
                             checked = settings.isVisible(block),
                             onCheckedChange = { onBlockVisibleChange(block, it) }
                         )
+                        if (block == StatisticsBlock.UPKEEP && settings.isVisible(block)) {
+                            UpkeepCategoryOptions(settings = settings, onChange = onUpkeepCategoryChange)
+                        }
                         if (block == StatisticsBlock.REPAIRS_CUMULATIVE && settings.isVisible(block)) {
                             RepairsChartOptions(
                                 settings = settings,
@@ -88,6 +92,35 @@ private fun BlockRow(title: String, checked: Boolean, onCheckedChange: (Boolean)
     ) {
         Checkbox(checked = checked, onCheckedChange = onCheckedChange)
         Text(text = title, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Что входит в «Содержание машины»: категории с галочками, по умолчанию все */
+@Composable
+private fun UpkeepCategoryOptions(
+    settings: StatisticsSettings,
+    onChange: (CostCategory, Boolean) -> Unit
+) {
+    val labels = StatisticsLabels(java.util.Locale.getDefault())
+    Column(modifier = Modifier.padding(start = 48.dp)) {
+        Text(
+            text = stringResource(R.string.stats_upkeep_option_categories),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        CostCategory.entries.forEach { category ->
+            val checked = settings.includesInUpkeep(category)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Checkbox) { onChange(category, !checked) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = checked, onCheckedChange = { onChange(category, it) })
+                Text(text = category.label(labels), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
