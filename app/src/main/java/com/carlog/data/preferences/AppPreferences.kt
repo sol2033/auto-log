@@ -129,10 +129,12 @@ class AppPreferences @Inject constructor(
                 preferences[statsRepairsAccumulationKey(carId)], RepairsAccumulation.SINCE_PURCHASE
             ),
             repairsScope = enumOrDefault(preferences[statsRepairsScopeKey(carId)], RepairsScope.REPAIRS),
+            // Ключа нет — человек состав не менял: умолчание (без ДТП). Пустой набор — выбрал всё.
             // Неизвестное имя (категория из будущей версии) пропускается, как и у блоков
-            upkeepExcludedCategories = (preferences[statsUpkeepExcludedKey(carId)] ?: emptySet())
-                .mapNotNull { name -> CostCategory.entries.firstOrNull { it.name == name } }
-                .toSet()
+            upkeepExcludedCategories = preferences[statsUpkeepExcludedKey(carId)]
+                ?.mapNotNull { name -> CostCategory.entries.firstOrNull { it.name == name } }
+                ?.toSet()
+                ?: StatisticsSettings.DEFAULT_UPKEEP_EXCLUDED
         )
     }
 
@@ -158,7 +160,8 @@ class AppPreferences @Inject constructor(
     /** Входит ли категория в «Содержание машины» на вкладке «Владение» */
     suspend fun setUpkeepCategoryIncluded(carId: Long, category: CostCategory, included: Boolean) {
         dataStore.edit { preferences ->
-            val excluded = preferences[statsUpkeepExcludedKey(carId)] ?: emptySet()
+            val excluded = preferences[statsUpkeepExcludedKey(carId)]
+                ?: StatisticsSettings.DEFAULT_UPKEEP_EXCLUDED.map { it.name }.toSet()
             preferences[statsUpkeepExcludedKey(carId)] =
                 if (included) excluded - category.name else excluded + category.name
         }

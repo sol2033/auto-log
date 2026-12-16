@@ -71,7 +71,8 @@ class OwnershipCalculatorTest {
         )
         val all = calculate(src).upkeep!!
         assertEquals(4_500.0, all.total, 1e-9)
-        assertTrue(all.excludedCategories.isEmpty())
+        // По умолчанию убраны только ДТП
+        assertEquals(listOf(CostCategory.ACCIDENTS), all.excludedCategories)
 
         val withoutFuelAndFines = calculate(
             src,
@@ -81,6 +82,24 @@ class OwnershipCalculatorTest {
         assertEquals(all.days, withoutFuelAndFines.days)
         // Порядок — как у категорий, а не как в наборе
         assertEquals(listOf(CostCategory.FUEL, CostCategory.FINES), withoutFuelAndFines.excludedCategories)
+    }
+
+    @Test
+    fun `ДТП по умолчанию не входят в содержание, даже если быстрый фильтр их не исключает`() {
+        val src = source(
+            accidents = listOf(StatsFixtures.accident(1, LocalDate.of(2024, 6, 1), 200_000.0)),
+            expenses = listOf(expense(2, LocalDate.of(2024, 6, 1), 1_000.0))
+        )
+        fun upkeep(settings: StatisticsSettings) = OwnershipCalculator.calculate(
+            src, emptyList(), CostLedger.build(src, excludeAccidents = false),
+            OwnershipQuery(LocalDate.of(2025, 9, 15), excludeAccidents = false, settings = settings)
+        )!!.upkeep!!
+
+        assertEquals(1_000.0, upkeep(StatisticsSettings()).total, 1e-9)
+        // Человек отметил ДТП в «Настроить» — пустой набор исключений
+        val withAccidents = upkeep(StatisticsSettings(upkeepExcludedCategories = emptySet()))
+        assertEquals(201_000.0, withAccidents.total, 1e-9)
+        assertTrue(withAccidents.excludedCategories.isEmpty())
     }
 
     @Test

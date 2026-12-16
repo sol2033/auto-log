@@ -75,12 +75,18 @@ data class StatisticsSettings(
     val repairsAccumulation: RepairsAccumulation = RepairsAccumulation.SINCE_PURCHASE,
     val repairsScope: RepairsScope = RepairsScope.REPAIRS,
     /**
-     * Категории, которые человек убрал из «Содержания машины». Храним исключённые, а не
-     * выбранные, — по той же причине, что и блоки: по умолчанию в содержание входит всё.
-     * Цены машины среди категорий нет: в содержание она не входит никогда.
+     * Категории, которые убраны из «Содержания машины». Храним исключённые, а не выбранные, —
+     * по той же причине, что и блоки: категория из следующей версии сразу войдёт в содержание.
+     * По умолчанию убраны только ДТП ([DEFAULT_UPKEEP_EXCLUDED]): авария — разовое событие, и
+     * одна дорогая авария делала «в месяц» бессмысленным. Цены машины среди категорий нет: в
+     * содержание она не входит никогда.
      */
-    val upkeepExcludedCategories: Set<CostCategory> = emptySet()
+    val upkeepExcludedCategories: Set<CostCategory> = DEFAULT_UPKEEP_EXCLUDED
 ) {
+    companion object {
+        val DEFAULT_UPKEEP_EXCLUDED: Set<CostCategory> = setOf(CostCategory.ACCIDENTS)
+    }
+
     fun isVisible(block: StatisticsBlock): Boolean = block !in hiddenBlocks
 
     fun includesInUpkeep(category: CostCategory): Boolean = category !in upkeepExcludedCategories
